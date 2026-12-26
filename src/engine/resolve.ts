@@ -1,0 +1,248 @@
+import { computeAccessibleName, getRole, isInaccessible } from 'dom-accessibility-api';
+import { childElements, normalise, parentOf, tagOf } from './dom.js';
+import type { Locator, Step, TextMatch } from './locator.js';
+
+/*
+ * Stylesheets are never applied, so styles come from the `style` attribute
+ * only. The same stub is used in Node and in the browser, which keeps the
+ * results of the CLI and the web page the same.
+ */
+const INLINE_TAGS = new Set(
+  'a abbr b bdi bdo button cite code em i img input kbd label mark q s select small span strong sub sup textarea time u var'.split(' '),
+);
+function inlineStyle(el: Element): CSSStyleDeclaration {
+  const style = el.getAttribute('style') ?? '';
+  const read = (name: string) => new RegExp(`(?:^|;)\\s*${name}\\s*:\\s*([\\w-]+)`, 'i').exec(style)?.[1]?.toLowerCase();
+  const display = read('display') ?? (INLINE_TAGS.has(tagOf(el)) ? 'inline' : 'block');
+  const visibility = read('visibility') ?? 'visible';
+  const values: Record<string, string> = { display, visibility };
+  return { ...values, getPropertyValue: (name: string) => values[name] ?? '' } as unknown as CSSStyleDeclaration;
+}
+const a11yOptions = { getComputedStyle: inlineStyle, computedStyleSupportsPseudoElements: false };
+
+/** dom-accessibility-api refuses documents without a window; it never uses the window itself when styles are supplied. */
+function allowWithoutWindow(doc: Document) {
+  if (!doc.defaultView) Object.defineProperty(doc, 'defaultView', { value: {}, configurable: true });
+}
+
+const SKIP_TEXT = new Set(['script', 'noscript', 'style', 'head']);
+/** Implicit roles the library leaves out. */
+const EXTRA_ROLES: Record<string, string> = {
+  blockquote: 'blockquote', caption: 'caption', code: 'code', del: 'deletion', em: 'emphasis', ins: 'insertion',
+  p: 'paragraph', search: 'search', strong: 'strong', sub: 'subscript', sup: 'superscript', svg: 'img', time: 'time',
+};
+/** Children that lose their role when the list or table around them is role="presentation". */
+const ROLE_FROM_PARENT: Record<string, string[]> = {
+  li: ['ul', 'ol', 'menu'], dt: ['dl'], dd: ['dl'],
+  thead: ['table'], tbody: ['table'], tfoot: ['table'], tr: ['table', 'thead', 'tbody', 'tfoot'], td: ['tr'], th: ['tr'],
+};
+
+/** Everything in a closed <details> is hidden, apart from its own summary. */
+function inClosedDetails(el: Element): boolean {
+  for (let child = el, parent = parentOf(el); parent; child = parent, parent = parentOf(parent)) {
+    if (tagOf(parent) === 'details' && !parent.hasAttribute('open')) {
+      const summary = childElements(parent).find((item) => tagOf(item) === 'summary');
+      if (child !== summary) return true;
+    }
+  }
+  return false;
+}
+const LABELABLE = new Set(['button', 'meter', 'output', 'progress', 'select', 'textarea', 'input']);
+
+function matches(text: string, match: TextMatch, exact = false): boolean {
+  const value = normalise(text);
+  if (typeof match !== 'string') return new RegExp(match.regex, match.flags).test(value);
+  const wanted = normalise(match);
+  return exact ? value === wanted : value.toLowerCase().includes(wanted.toLowerCase());
+}
+
+function isButtonInput(el: Element): boolean {
+  return tagOf(el) === 'input' && ['submit', 'button', 'reset'].includes((el.getAttribute('type') ?? '').toLowerCase());
+}
+
+export interface ResolveOptions {
+  /** Attribute read by getByTestId. */
+  testIdAttribute?: string;
+}
+
+/**
+ * Runs locators against one state of a document. Roles and names are cached,
+ * so make a new Resolver after changing the document.
+ */
+export class Resolver {
+  private readonly roles = new Map<Element, string | null>();
+  private readonly names = new Map<Element, string>();
+  private readonly texts = new Map<Element, string>();
+  private readonly byRole = new Map<string, Element[]>();
+  readonly testIdAttribute: string;
+
+  constructor(readonly doc: Document, options: ResolveOptions = {}) {
+    allowWithoutWindow(doc);
+    this.testIdAttribute = options.testIdAttribute ?? 'data-testid';
+  }
+
+  /** All matches in document order. Throws when a selector is invalid. */
+  find(locator: Locator): Element[] {
+    let scope: Element[] | null = null;
+    for (const step of locator.steps) scope = this.step(step, scope);
+    return scope ?? [];
+  }
+
+  private step(step: Step, scope: Element[] | null): Element[] {
+    if (step.kind === 'filter') return (scope ?? []).filter((el) => matches(this.text(el), step.hasText));
+    if (step.kind === 'nth') {
+      const found = (scope ?? []).at(step.index);
+      return found ? [found] : [];
+    }
+    if (!scope) return this.search(step, null);
+    const found = new Set(scope.flatMap((root) => this.search(step, root)));
+    return [...found].sort((a, b) => (a.compareDocumentPosition(b) & 4 ? -1 : 1));
+  }
+
+  private search(step: Exclude<Step, { kind: 'filter' | 'nth' }>, root: Element | null): Element[] {
+    const from: ParentNode = root ?? this.doc;
+    switch (step.kind) {
+      case 'css':
+        return Array.from(from.querySelectorAll(step.value));
+      case 'xpath':
+        return this.xpath(step.value, root);
+      case 'testid':
+        return Array.from(from.querySelectorAll(`[${this.testIdAttribute}]`)).filter((el) => {
+          const value = el.getAttribute(this.testIdAttribute) ?? '';
+          return typeof step.id === 'string' ? value === step.id : new RegExp(step.id.regex, step.id.flags).test(value);
+        });
+      case 'role':
+        return this.withRole(step.role).filter(
+          (el) =>
+            (!root || (root !== el && root.contains(el))) &&
+            (step.level === undefined || this.level(el) === step.level) &&
+            (step.name === undefined || matches(this.name(el), step.name, step.exact)),
+        );
+      case 'label':
+        return Array.from(from.querySelectorAll('*')).filter((el) =>
+          this.labels(el).some((label) => matches(label, step.text, step.exact)),
+        );
+      case 'text':
+        return Array.from(from.querySelectorAll('*')).filter((el) => !el.closest('head') && this.matchesText(el, step.text, step.exact));
+    }
+  }
+
+  private xpath(value: string, root: Element | null): Element[] {
+    const expression = root && value.startsWith('/') ? `.${value}` : value;
+    const result = this.doc.evaluate(expression, root ?? this.doc, null, 7, null);
+    const out: Element[] = [];
+    for (let i = 0; i < result.snapshotLength; i++) {
+      const node = result.snapshotItem(i);
+      if (node?.nodeType === 1) out.push(node as Element);
+    }
+    return out;
+  }
+
+  /** Elements with a role that assistive technology can reach. */
+  private withRole(role: string): Element[] {
+    let found = this.byRole.get(role);
+    if (!found) {
+      found = Array.from(this.doc.querySelectorAll('*')).filter(
+        (el) => this.role(el) === role && !inClosedDetails(el) && !isInaccessible(el, a11yOptions),
+      );
+      this.byRole.set(role, found);
+    }
+    return found;
+  }
+
+  role(el: Element): string | null {
+    let role = this.roles.get(el);
+    if (role === undefined) {
+      role = this.computeRole(el);
+      this.roles.set(el, role);
+    }
+    return role;
+  }
+
+  /** The library's role, plus the rules where Playwright does more. */
+  private computeRole(el: Element): string | null {
+    const role = getRole(el);
+    if (el.getAttribute('role')) return role;
+    const tag = tagOf(el);
+    const parent = parentOf(el);
+    if (parent && ROLE_FROM_PARENT[tag]?.includes(tagOf(parent)) && ['presentation', 'none'].includes(this.role(parent) ?? '')) {
+      return 'presentation';
+    }
+    switch (tag) {
+      case 'section':
+        return this.name(el) ? 'region' : null;
+      case 'form':
+        return this.name(el) ? 'form' : null;
+      case 'header':
+      case 'footer':
+        return parent?.closest('article, aside, main, nav, section') ? null : role;
+      case 'summary':
+        return null;
+      case 'th':
+        return ['row', 'rowgroup'].includes((el.getAttribute('scope') ?? '').toLowerCase()) ? 'rowheader' : role;
+      case 'input': {
+        const type = (el.getAttribute('type') ?? '').toLowerCase();
+        return type === 'hidden' ? null : type === 'file' ? 'button' : (role ?? 'textbox');
+      }
+      default:
+        return role ?? EXTRA_ROLES[tag] ?? null;
+    }
+  }
+
+  name(el: Element): string {
+    let name = this.names.get(el);
+    if (name === undefined) {
+      name = normalise(computeAccessibleName(el, a11yOptions));
+      this.names.set(el, name);
+    }
+    return name;
+  }
+
+  private level(el: Element): number | undefined {
+    const explicit = Number(el.getAttribute('aria-level'));
+    return explicit || Number(/^h([1-6])$/.exec(tagOf(el))?.[1]) || undefined;
+  }
+
+  /** Label texts that getByLabel looks at. */
+  labels(el: Element): string[] {
+    const refs = (el.getAttribute('aria-labelledby') ?? '')
+      .split(/\s+/)
+      .filter(Boolean)
+      .map((id) => this.doc.getElementById(id))
+      .filter((ref): ref is HTMLElement => ref !== null);
+    if (refs.length) return refs.map((ref) => this.text(ref));
+    const aria = el.getAttribute('aria-label');
+    if (aria?.trim()) return [aria];
+    if (!LABELABLE.has(tagOf(el))) return [];
+    const labels = (el as HTMLInputElement).labels;
+    return labels ? Array.from(labels).map((label) => this.text(label)) : [];
+  }
+
+  /** All text in an element, without scripts and styles. */
+  private text(el: Element): string {
+    let text = this.texts.get(el);
+    if (text === undefined) {
+      if (SKIP_TEXT.has(tagOf(el))) text = '';
+      else if (isButtonInput(el)) text = el.getAttribute('value') ?? '';
+      else {
+        text = '';
+        el.childNodes.forEach((node) => {
+          if (node.nodeType === 3) text += node.nodeValue ?? '';
+          else if (node.nodeType === 1) text += this.text(node as Element);
+        });
+      }
+      this.texts.set(el, text);
+    }
+    return text;
+  }
+
+  /** True for the smallest element holding the text, as in Playwright. */
+  private matchesText(el: Element, match: TextMatch, exact = false): boolean {
+    return this.hasText(el, match, exact) && !childElements(el).some((child) => this.hasText(child, match, exact));
+  }
+
+  private hasText(el: Element, match: TextMatch, exact: boolean): boolean {
+    if (SKIP_TEXT.has(tagOf(el))) return false;
+    return matches(this.text(el), match, exact);
+  }
+}

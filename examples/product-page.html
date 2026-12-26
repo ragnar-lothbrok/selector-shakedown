@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Harbour desk lamp</title>
+<style>
+  body { font: 16px/1.5 system-ui, sans-serif; margin: 0; padding: 20px; color: #2a2431; background: #fcfbfd; }
+  .layout { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 24px; }
+  .photo { min-height: 180px; border-radius: 10px; background: linear-gradient(140deg, #f4d9a8, #8d6fae); }
+  .buy { display: flex; flex-wrap: wrap; gap: 10px; margin: 16px 0; }
+  button { font: inherit; padding: 8px 14px; border: 1px solid #5b3f7d; border-radius: 6px; background: #fff; color: #5b3f7d; }
+  .main-action { background: #5b3f7d; color: #fff; }
+  select, input { font: inherit; padding: 4px; }
+</style>
+</head>
+<body>
+<nav aria-label="Breadcrumb"><a href="/">Home</a> / <a href="/lamps">Lamps</a></nav>
+<main>
+  <div class="layout css-1k9d3f">
+    <div class="photo" role="img" aria-label="Harbour desk lamp in brass"></div>
+    <section aria-labelledby="ember412">
+      <h1 id="ember412">Harbour desk lamp</h1>
+      <p class="price css-9w2k1p">£64.00</p>
+      <p><label for="ember415">Finish</label>
+        <select id="ember415" name="finish"><option>Brass</option><option>Black</option></select></p>
+      <p><label for="ember418">Quantity</label> <input id="ember418" name="quantity" type="number" value="1"></p>
+      <div class="buy css-4h7s2z">
+        <button id="add-to-cart" class="main-action css-7x3n5q" data-testid="add-to-cart" type="button">Add to cart</button>
+        <button class="css-2b8v6m" type="button">Buy now</button>
+        <button class="css-2b8v6m" type="button" aria-label="Save for later">♡</button>
+      </div>
+      <details><summary>Delivery details</summary><p>Leaves our workshop in two days.</p></details>
+    </section>
+  </div>
+  <section aria-label="Goes well with">
+    <h2>Goes well with</h2>
+    <button class="css-2b8v6m" type="button">Add linen shade</button>
+    <button class="css-2b8v6m" type="button">Add spare bulb</button>
+  </section>
+</main>
+</body>
+</html>

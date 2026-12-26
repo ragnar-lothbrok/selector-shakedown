@@ -1,0 +1,51 @@
+{
+  "name": "selector-shakedown",
+  "version": "0.1.0",
+  "description": "Stress test CSS, XPath and Playwright locators against repeatable page changes, and see which ones quietly pick the wrong element.",
+  "license": "MIT",
+  "author": "Raghunandan Gupta",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/ragnar-lothbrok/selector-shakedown.git"
+  },
+  "homepage": "https://ragnar-lothbrok.github.io/selector-shakedown/",
+  "type": "module",
+  "engines": {
+    "node": ">=22.13"
+  },
+  "bin": {
+    "selector-shakedown": "dist/cli.js"
+  },
+  "main": "./dist/engine/index.js",
+  "types": "./dist/engine/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/engine/index.d.ts",
+      "default": "./dist/engine/index.js"
+    }
+  },
+  "files": [
+    "dist",
+    "examples"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc -p tsconfig.json",
+    "test": "vitest run",
+    "dev": "vite web",
+    "build:web": "vite build web",
+    "prepare": "npm run build"
+  },
+  "dependencies": {
+    "dom-accessibility-api": "^0.7.1",
+    "jsdom": "^29.1.1"
+  },
+  "devDependencies": {
+    "@types/jsdom": "^30.0.0",
+    "@types/node": "^26.6.12",
+    "dompurify": "^3.5.2",
+    "typescript": "^7.1.2",
+    "vite": "^8.4.6",
+    "vitest": "^5.1.2"
+  }
+}
