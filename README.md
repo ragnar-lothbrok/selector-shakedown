@@ -64,15 +64,34 @@ node dist/cli.js page.html \
 
 `--json` prints the full result. `--help` lists every option.
 
-**From code:**
+Exit codes: `0` done, `1` a check you asked for failed, `2` bad input, such as a missing file or a target that matches several elements.
 
-```ts
+**From code:** install it from GitHub, along with jsdom to parse the page.
+
+```bash
+npm install github:ragnar-lothbrok/selector-shakedown jsdom
+```
+
+Save this as `example.mjs` and run `node example.mjs`:
+
+```js
 import { JSDOM } from 'jsdom';
 import { shakedown, exportSnippets } from 'selector-shakedown';
 
+const html = `
+  <main>
+    <h1>Profile</h1>
+    <button class="cancel">Cancel</button>
+    <button class="save" id="save">Save changes</button>
+  </main>`;
+
 const doc = new JSDOM(html).window.document;
-const report = shakedown(doc, doc.querySelector('#save'), { seed: 'my-seed', locators: ['.save'] });
-for (const r of report.tested) console.log(r.text, r.survived, r.missing, r.wrong, r.ambiguous);
+const target = doc.querySelector('#save');
+const report = shakedown(doc, target, { seed: 'my-seed', locators: ['button:nth-of-type(2)'] });
+
+for (const r of report.tested) {
+  console.log(`${r.survived}/${r.trials} survived, ${r.wrong} wrong: ${r.text}`);
+}
 if (report.recommendation) console.log(exportSnippets(report.recommendation).playwright);
 ```
 
@@ -141,6 +160,7 @@ A change type is left out of the count when the page has nothing for it to chang
 
 ```bash
 npm test            # unit tests
+npm run typecheck   # types in the engine, web page and tests
 npm run dev         # web page with live reload
 npm run build       # engine and command line tool, into dist/
 npm run build:web   # web page, into site/
