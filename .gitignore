@@ -1,5 +1,6 @@
 node_modules/
 dist/
 site/
+.test-build-*/
 .DS_Store
 *.log

@@ -1,14 +1,22 @@
 import { spawnSync } from 'node:child_process';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, describe, expect, it } from 'vitest';
+import { runCommand } from '../src/command.js';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
-const run = (...args: string[]) => spawnSync(process.execPath, ['dist/cli.js', ...args], { cwd: root, encoding: 'utf8' });
 
-beforeAll(() => {
-  const built = spawnSync('npm', ['run', 'build'], { cwd: root, encoding: 'utf8', shell: process.platform === 'win32' });
-  expect(built.status, built.stdout).toBe(0);
-}, 60_000);
+/** Runs the command in this process. Starting Node and jsdom for every check made these tests depend on how busy the machine was. */
+function run(...args: string[]) {
+  let stdout = '';
+  let stderr = '';
+  const status = runCommand(args.map((arg) => (arg.startsWith('examples/') ? join(root, arg) : arg)), {
+    out: (text) => void (stdout += `${text}\n`),
+    err: (text) => void (stderr += `${text}\n`),
+  });
+  return { status, stdout, stderr };
+}
 
 describe('cli', () => {
   it('prints a table', () => {
@@ -35,4 +43,22 @@ describe('cli', () => {
     expect(run('nope.html', '-t', 'p').status).toBe(2);
     expect(run().status).toBe(2);
   });
+});
+
+describe('built command', () => {
+  // A private folder, so a build running at the same time cannot change the files under test.
+  const outDir = mkdtempSync(join(root, '.test-build-'));
+  afterAll(() => rmSync(outDir, { recursive: true, force: true }));
+
+  // Slow for a good reason: it runs the compiler and starts Node, so it gets more than the default 5 seconds.
+  it('compiles, runs and passes on output and exit code', () => {
+    const tsc = join(root, 'node_modules/typescript/bin/tsc');
+    const built = spawnSync(process.execPath, [tsc, '-p', 'tsconfig.build.json', '--outDir', outDir], { cwd: root, encoding: 'utf8' });
+    expect(built.status, built.stdout + built.stderr).toBe(0);
+    const args = ['examples/shop-listing.html', '-s', 'li:nth-child(2) button', '--runs', '2', '--fail-on-wrong'];
+    const result = spawnSync(process.execPath, [join(outDir, 'cli.js'), ...args], { cwd: root, encoding: 'utf8' });
+    expect(result.stdout).toContain('SURVIVED  WRONG');
+    expect(result.stderr).toContain('Check failed: li:nth-child(2) button');
+    expect(result.status).toBe(1);
+  }, 60_000);
 });
