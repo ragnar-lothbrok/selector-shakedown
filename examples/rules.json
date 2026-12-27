@@ -1,0 +1,29 @@
+{
+  "rules": [
+    {
+      "id": "test-id-renamed",
+      "label": "Test ids move to data-qa",
+      "description": "The team renames data-testid to data-qa across the site.",
+      "steps": [
+        { "action": "rename-attribute", "from": "data-testid", "to": "data-qa" }
+      ]
+    },
+    {
+      "id": "button-copy",
+      "label": "Button wording changes",
+      "description": "\"Add to cart\" becomes \"Add to basket\" on about half of the buttons.",
+      "steps": [
+        { "action": "replace-text", "where": "button", "from": "Add to cart", "to": "Add to basket", "chance": 0.5 }
+      ]
+    },
+    {
+      "id": "card-wrapper",
+      "label": "Cards get a wrapper",
+      "description": "Every product card is wrapped in a new container and loses its colour swatch.",
+      "steps": [
+        { "action": "wrap", "where": "li", "tag": "div" },
+        { "action": "remove-element", "where": ".swatch" }
+      ]
+    }
+  ]
+}

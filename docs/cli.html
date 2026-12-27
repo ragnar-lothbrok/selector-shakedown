@@ -29,7 +29,8 @@ npx selector-shakedown page.html --target &quot;#save&quot;</code></pre>
 
 <h2>Usage</h2>
 <pre><code>selector-shakedown &lt;page.html&gt; --target &lt;locator&gt; [options]
-selector-shakedown &lt;page.html&gt; --selector &lt;locator&gt; [--selector &lt;locator&gt;] [options]</code></pre>
+selector-shakedown &lt;page.html&gt; --selector &lt;locator&gt; [--selector &lt;locator&gt;] [options]
+selector-shakedown --config &lt;file.json&gt; [--json] [--trials] [--snippets]</code></pre>
 <p>The target is the element you mean. It must match exactly one element on the original page. Without <code>--target</code>, the target is whatever the first <code>--selector</code> finds. Use <code>-</code> in place of the file to read the page from standard input. Put quotes around every locator.</p>
 
 <h2>Options</h2>
@@ -43,12 +44,14 @@ selector-shakedown &lt;page.html&gt; --selector &lt;locator&gt; [--selector &lt;
 <tr><td><code>--runs</code> <i>n</i></td><td>Trials per kind of change, from 1 to 1000. Default 20.</td></tr>
 <tr><td><code>--seed</code> <i>text</i></td><td>Seed for the random choices. Default <code>shakedown</code>.</td></tr>
 <tr><td><code>--mutation</code> <i>id</i></td><td>Use only this kind of change. Repeat it for more. The ids are listed under <a href="how-it-works.html">How it works</a>.</td></tr>
+<tr><td><code>--rules</code> <i>file</i></td><td>A JSON file with <a href="how-it-works.html#rules">change rules of your own</a>. They are tested next to the built-in changes, and <code>--mutation</code> accepts their ids.</td></tr>
 <tr><td><code>--test-id</code> <i>attribute</i></td><td>Attribute that <code>getByTestId</code> reads. Default <code>data-testid</code>.</td></tr>
 <tr><td><code>--json</code></td><td>Print JSON in place of the table. The format is described under <a href="api.html#report">Report format</a>.</td></tr>
 <tr><td><code>--trials</code></td><td>Include every single trial in the JSON.</td></tr>
 <tr><td><code>--snippets</code></td><td>Also print Playwright, Cypress and plain JavaScript snippets for the recommendation.</td></tr>
 <tr><td><code>--min-survival</code> <i>0-100</i></td><td>Exit with 1 if one of your locators survives less often than this percentage.</td></tr>
 <tr><td><code>--fail-on-wrong</code></td><td>Exit with 1 if one of your locators ever finds a wrong element.</td></tr>
+<tr><td><code>-c</code>, <code>--config</code> <i>file</i></td><td>A JSON file that lists <a href="#config">several targets</a>. One summary and one exit code for all of them.</td></tr>
 <tr><td><code>-h</code>, <code>--help</code></td><td>Show the help text.</td></tr>
 </tbody></table></div>
 <p>The two checks, <code>--min-survival</code> and <code>--fail-on-wrong</code>, look only at locators you passed in, so they need at least one <code>--selector</code>. One of your locators that does not find the target alone on the original page also fails the check.</p>
@@ -59,7 +62,7 @@ selector-shakedown &lt;page.html&gt; --selector &lt;locator&gt; [--selector &lt;
 <tbody>
 <tr><td><code>0</code></td><td>Done. Any checks you asked for passed.</td></tr>
 <tr><td><code>1</code></td><td>A check you asked for failed. The failing locators are named on standard error.</td></tr>
-<tr><td><code>2</code></td><td>Bad input: a missing file, an unknown option, or a target that matches no element or several.</td></tr>
+<tr><td><code>2</code></td><td>Bad input: a missing file, an unknown option, a target that matches no element or several, or a config or rules file with a mistake in it.</td></tr>
 </tbody></table></div>
 
 <h2>Examples</h2>
@@ -82,6 +85,95 @@ Together  180/180 survived, 0 wrong element</code></pre>
   --min-survival 80 --fail-on-wrong</code></pre>
 <h3>Keep locators in a file and get JSON</h3>
 <pre><code>node dist/cli.js page.html --target &quot;#save&quot; --selectors locators.txt --json</code></pre>
+<h3>Test a change your own site is about to make</h3>
+<p>The sample rules file describes a team that renames <code>data-testid</code> to <code>data-qa</code>. This run applies only that rule.</p>
+<pre><code>node dist/cli.js examples/product-page.html \
+  -s &quot;getByTestId(&#x27;add-to-cart&#x27;)&quot; -s &#x27;#add-to-cart&#x27; --no-generate \
+  --rules examples/rules.json --mutation test-id-renamed</code></pre>
+<pre><code>  SURVIVED  WRONG  AMBIGUOUS  NOTHING  LOCATOR
+20/20 100%      0          0        0  #add-to-cart  (yours)
+ 0/20   0%      0          0       20  getByTestId(&#x27;add-to-cart&#x27;)  (yours)</code></pre>
+
+<h2 id="config">Several targets from a config file</h2>
+<p>A test suite has many locators on many pages. A config file lists them, and one run checks them all. The exit code is 1 when any locator fails a check, so one line in a build covers the whole suite.</p>
+<pre><code>node dist/cli.js --config examples/shakedown.config.json</code></pre>
+<p>The sample file, <code>examples/shakedown.config.json</code>:</p>
+<pre><code>{
+  &quot;runs&quot;: 20,
+  &quot;minSurvival&quot;: 80,
+  &quot;failOnWrong&quot;: true,
+  &quot;rules&quot;: &quot;rules.json&quot;,
+  &quot;targets&quot;: [
+    {
+      &quot;name&quot;: &quot;Add to cart on the product page&quot;,
+      &quot;page&quot;: &quot;product-page.html&quot;,
+      &quot;target&quot;: &quot;#add-to-cart&quot;,
+      &quot;selectors&quot;: [&quot;getByRole(&#x27;button&#x27;, { name: &#x27;Add to cart&#x27; })&quot;, &quot;getByTestId(&#x27;add-to-cart&#x27;)&quot;],
+      &quot;minSurvival&quot;: 70
+    },
+    {
+      &quot;name&quot;: &quot;Email field on the form&quot;,
+      &quot;page&quot;: &quot;signup-form.html&quot;,
+      &quot;target&quot;: &quot;input[name=\&quot;email\&quot;]&quot;,
+      &quot;selectors&quot;: [&quot;getByLabel(&#x27;Email&#x27;, { exact: true })&quot;]
+    },
+    {
+      &quot;name&quot;: &quot;Second card on the listing&quot;,
+      &quot;page&quot;: &quot;shop-listing.html&quot;,
+      &quot;selectors&quot;: [&quot;li:nth-child(2) button&quot;]
+    }
+  ]
+}</code></pre>
+<pre><code>=== Add to cart on the product page
+Target  &lt;button id=&quot;add-to-cart&quot; data-testid=&quot;add-to-cart&quot; class=&quot;main-action css-7x3n5q&quot;&gt;Add to cart
+Trials  213 changed copies of the page (seed &quot;shakedown&quot;, 20 per mutation type)
+Skipped card-wrapper: nothing on this page to change
+
+    SURVIVED  WRONG  AMBIGUOUS  NOTHING  LOCATOR
+192/213  90%      0          0       21  getByRole(&#x27;button&#x27;, { name: &#x27;Add to cart&#x27; })  (yours)
+165/213  77%      0          0       48  getByTestId(&#x27;add-to-cart&#x27;)  (yours)
+...
+=== Second card on the listing
+...
+    SURVIVED  WRONG  AMBIGUOUS  NOTHING  LOCATOR
+185/239  77%     34          0       20  li:nth-child(2) button  (yours)
+
+3 targets, 4 of your locators, 1 failed a check
+These rates describe the synthetic changes above, not the odds on a real site.
+Check failed: Second card on the listing: li:nth-child(2) button</code></pre>
+<p>The file is JSON. Paths in it are read from the folder the file is in. A name that is not listed below is refused, so a typing mistake cannot switch a check off without anyone noticing.</p>
+<h3>Settings for every target</h3>
+<p>These go at the top of the file. A target can repeat any of them to use its own value.</p>
+<div class="scroll"><table>
+<thead><tr><th>Field</th><th>Default</th><th>Meaning</th></tr></thead>
+<tbody>
+<tr><td class="field"><code>seed</code></td><td><code>shakedown</code></td><td>Seed for the random choices.</td></tr>
+<tr><td class="field"><code>runs</code></td><td>20</td><td>Trials per kind of change, from 1 to 1000.</td></tr>
+<tr><td class="field"><code>testId</code></td><td><code>data-testid</code></td><td>Attribute that <code>getByTestId</code> reads.</td></tr>
+<tr><td class="field"><code>generate</code></td><td><code>false</code></td><td>Set to <code>true</code> to test the suggested locators as well. Off by default here, because a config run is about your own locators.</td></tr>
+<tr><td class="field"><code>mutations</code></td><td>all</td><td>A list of ids, to use only those kinds of change.</td></tr>
+<tr><td class="field"><code>minSurvival</code></td><td>no check</td><td>From 0 to 100. A locator that survives less often fails.</td></tr>
+<tr><td class="field"><code>failOnWrong</code></td><td><code>false</code></td><td>Set to <code>true</code> to fail a locator that ever finds a wrong element.</td></tr>
+</tbody></table></div>
+<h3>Top of the file only</h3>
+<div class="scroll"><table>
+<thead><tr><th>Field</th><th>Meaning</th></tr></thead>
+<tbody>
+<tr><td class="field"><code>targets</code></td><td>The list of targets. At least one.</td></tr>
+<tr><td class="field"><code>page</code></td><td>The HTML file for targets that do not name their own.</td></tr>
+<tr><td class="field"><code>rules</code></td><td><a href="how-it-works.html#rules">Change rules of your own</a>: the path of a rules file, or the list of rules written right here.</td></tr>
+</tbody></table></div>
+<h3>One target</h3>
+<div class="scroll"><table>
+<thead><tr><th>Field</th><th>Meaning</th></tr></thead>
+<tbody>
+<tr><td class="field"><code>name</code></td><td>What to call it in the output. Without one it is "Target 1", "Target 2" and so on. No two targets may share a name.</td></tr>
+<tr><td class="field"><code>page</code></td><td>The HTML file. Needed unless the top of the file gives one.</td></tr>
+<tr><td class="field"><code>target</code></td><td>Locator that finds the target on the original page. Without it, the target is what the first of <code>selectors</code> finds.</td></tr>
+<tr><td class="field"><code>selectors</code></td><td>Your locators for this target. At least one.</td></tr>
+</tbody></table></div>
+<p>With <code>--config</code>, only <code>--json</code>, <code>--trials</code> and <code>--snippets</code> may be given on the command line. Everything else belongs in the file, so that the file alone says what was checked. If anything in the file is wrong, the run stops with exit code 2 before it prints any report.</p>
+<p>With <code>--json</code> the output has a <code>summary</code>, the <code>failures</code> and one report per target. The fields are described under <a href="api.html#config-report">Report format</a>.</p>
 </main>
 <footer>MIT licence. Survival rates describe synthetic page changes, not the odds on a real site.</footer>
 </body>

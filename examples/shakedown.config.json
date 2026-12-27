@@ -1,0 +1,26 @@
+{
+  "runs": 20,
+  "minSurvival": 80,
+  "failOnWrong": true,
+  "rules": "rules.json",
+  "targets": [
+    {
+      "name": "Add to cart on the product page",
+      "page": "product-page.html",
+      "target": "#add-to-cart",
+      "selectors": ["getByRole('button', { name: 'Add to cart' })", "getByTestId('add-to-cart')"],
+      "minSurvival": 70
+    },
+    {
+      "name": "Email field on the form",
+      "page": "signup-form.html",
+      "target": "input[name=\"email\"]",
+      "selectors": ["getByLabel('Email', { exact: true })"]
+    },
+    {
+      "name": "Second card on the listing",
+      "page": "shop-listing.html",
+      "selectors": ["li:nth-child(2) button"]
+    }
+  ]
+}

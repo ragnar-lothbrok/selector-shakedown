@@ -1,7 +1,7 @@
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
-import { runCommand } from '../src/command.js';
+import { CONFIG_KEYS, TARGET_KEYS, runCommand } from '../src/command.js';
 import * as engine from '../src/engine/index.js';
 
 /*
@@ -48,6 +48,39 @@ describe('docs', () => {
     const page = read('how-it-works.html');
     for (const { id } of engine.MUTATIONS) expect(page, id).toContain(`<td><code>${id}</code></td>`);
     expect(page.match(/<td><code>[a-z-]+<\/code><\/td>/g)).toHaveLength(engine.MUTATIONS.length);
+  });
+
+  it('lists every action a change rule can use, and no other', () => {
+    const page = read('how-it-works.html');
+    for (const action of engine.RULE_ACTIONS) expect(page, action).toContain(`<td class="action"><code>${action}</code></td>`);
+    expect(page.match(/<td class="action">/g)).toHaveLength(engine.RULE_ACTIONS.length);
+    for (const tag of engine.WRAP_TAGS) expect(page, tag).toContain(`<code>${tag}</code>`);
+    expect(page).toContain('id="rules"');
+  });
+
+  it('lists every field of the config file, and no other', () => {
+    const page = read('cli.html');
+    const fields = new Set([...CONFIG_KEYS, ...TARGET_KEYS]);
+    for (const field of fields) expect(page, field).toContain(`<td class="field"><code>${field}</code></td>`);
+    const listed = new Set([...page.matchAll(/<td class="field"><code>(\w+)<\/code>/g)].map((m) => m[1]));
+    expect([...listed].sort()).toEqual([...fields].sort());
+  });
+
+  it('describes every field of the JSON a config run prints', () => {
+    const page = read('api.html');
+    const file = fileURLToPath(new URL('../examples/shakedown.config.json', import.meta.url));
+    const output = JSON.parse(command('--config', file, '--json').stdout);
+    const names = fieldNames({ ...output, targets: output.targets.map((t: object) => ({ ...t, report: null })) });
+    expect([...names].sort()).toEqual(['failed', 'failures', 'locator', 'locators', 'name', 'passed', 'report', 'summary', 'target', 'targets']);
+    const section = page.slice(page.indexOf('id="config-report"'));
+    for (const name of names) expect(section, name).toContain(`<code>${name}</code>`);
+  });
+
+  it('shows the sample files as they are', () => {
+    const escape = (text: string) => text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#x27;');
+    const sample = (name: string) => readFileSync(new URL(`../examples/${name}`, import.meta.url), 'utf8').trimEnd();
+    expect(read('how-it-works.html')).toContain(escape(sample('rules.json')));
+    expect(read('cli.html')).toContain(escape(sample('shakedown.config.json')));
   });
 
   it('lists every export of the module, with the real defaults', () => {

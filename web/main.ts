@@ -3,10 +3,12 @@ import product from '../examples/product-page.html?raw';
 import signup from '../examples/signup-form.html?raw';
 import { chainOf, elementAt, pathTo, tagOf } from '../src/engine/dom.js';
 import {
-  Resolver, exportSnippets, parseLocator, replayTrial, shakedownSteps,
-  type LocatorReport, type Outcome, type Report, type Snippets, type Tally, type Trial,
+  Resolver, exportSnippets, parseLocator, parseRules, replayTrial, shakedownSteps,
+  type LocatorReport, type Mutation, type Outcome, type Report, type Snippets, type Tally, type Trial,
 } from '../src/engine/index.js';
+import { draggedFile, readHtmlFile } from './files.js';
 import { PageFrame, loadPage } from './frame.js';
+import { SHARE_PREFIX, ShareError, decodeTest, makeLink } from './share.js';
 
 const SAMPLES: Record<string, { html: string; target: string }> = {
   'shop-listing': { html: listing, target: 'li:nth-child(2) button' },
@@ -42,12 +44,18 @@ const progress = $<HTMLProgressElement>('progress');
 let page: Document = loadPage('').doc;
 let target: Element | null = null;
 let runId = 0;
+/** What the page was loaded from, kept so that a link can carry it. */
+let source: { html: string; sample: string | null } = { html: '', sample: null };
+/** The user's rules as used by the last run, so that "See page" rebuilds the same change. */
+let rules: Mutation[] = [];
 
 // --- Page and target ---------------------------------------------------
 
-async function openPage(html: string, sample: string | null): Promise<void> {
+async function openPage(html: string, sample: string | null, restore?: { target: number[] | null }): Promise<void> {
   const loaded = loadPage(html);
   page = loaded.doc;
+  source = { html, sample };
+  clearLink();
   document.querySelectorAll<HTMLElement>('[data-sample]').forEach((button) => {
     button.setAttribute('aria-pressed', String(button.dataset.sample === sample));
   });
@@ -55,8 +63,9 @@ async function openPage(html: string, sample: string | null): Promise<void> {
     ? `Removed for safety: ${loaded.removed.slice(0, 8).join(', ')}${loaded.removed.length > 8 ? ' and more' : ''}. Positions can differ from the live page.`
     : '';
   await preview.show(page);
-  if (sample) $<HTMLTextAreaElement>('custom').value = '';
-  const start = sample ? page.querySelector(SAMPLES[sample]?.target ?? '') : null;
+  if (sample && !restore) $<HTMLTextAreaElement>('custom').value = '';
+  const kept = restore?.target ? elementAt(page, restore.target) : null;
+  const start = restore ? (kept && page.body.contains(kept) && kept !== page.body ? kept : null) : sample ? page.querySelector(SAMPLES[sample]?.target ?? '') : null;
   if (start) await select(start, true);
   else clearTarget(page.body.querySelector('*') ? 'Click an element in the page to start.' : 'This page has no elements to test.');
 }
@@ -95,10 +104,18 @@ async function run(): Promise<void> {
   const runs = Math.trunc(Number($<HTMLInputElement>('runs').value));
   if (!/^[a-zA-Z_][\w-]*$/.test(testId)) return fail('The test id attribute is not a valid attribute name.');
   if (!(runs >= 1 && runs <= 200)) return fail('Runs per change must be from 1 to 200.');
+  const rulesText = $<HTMLTextAreaElement>('rules').value.trim();
+  try {
+    rules = rulesText ? parseRules(JSON.parse(rulesText)) : [];
+  } catch (error) {
+    $<HTMLDetailsElement>('rules-box').open = true;
+    return fail(`Your change rules: ${error instanceof SyntaxError ? `not valid JSON (${error.message})` : error instanceof Error ? error.message : String(error)}`);
+  }
   progress.hidden = false;
   progress.value = 0;
   try {
     const steps = shakedownSteps(page, target, {
+      extraMutations: rules,
       seed: $<HTMLInputElement>('seed').value || 'shakedown',
       runs,
       testIdAttribute: testId,
@@ -256,7 +273,7 @@ function failure(r: LocatorReport, trial: Trial): HTMLElement {
 
 async function openReplay(r: LocatorReport, trial: Trial): Promise<void> {
   if (!target) return;
-  const copy = replayTrial(page, target, trial);
+  const copy = replayTrial(page, target, trial, rules);
   const testIdAttribute = $<HTMLInputElement>('testid').value.trim() || 'data-testid';
   const found = new Resolver(copy.doc, { testIdAttribute }).find(r.locator).filter((el) => el !== copy.target);
   $('replay-change').textContent = `${trial.change}.`;
@@ -309,6 +326,107 @@ paste.addEventListener('submit', (event) => {
   void openPage(html, null);
 });
 
+// --- Files -------------------------------------------------------------
+
+async function openFile(file: File): Promise<void> {
+  const result = await readHtmlFile(file);
+  if ('error' in result) return void ($('page-note').textContent = result.error);
+  paste.hidden = true;
+  $('paste-toggle').setAttribute('aria-expanded', 'false');
+  await openPage(result.html, null);
+}
+
+const fileInput = $<HTMLInputElement>('file');
+$('file-open').addEventListener('click', () => fileInput.click());
+fileInput.addEventListener('change', () => {
+  const file = fileInput.files?.[0];
+  fileInput.value = ''; // so that picking the same file again loads it again
+  if (file) void openFile(file);
+});
+
+const hasFiles = (event: DragEvent) => Array.from(event.dataTransfer?.types ?? []).includes('Files');
+function dragOver(event: DragEvent) {
+  if (!hasFiles(event)) return;
+  event.preventDefault();
+  document.body.classList.add('dropping');
+}
+function dropped(event: DragEvent) {
+  document.body.classList.remove('dropping');
+  if (!hasFiles(event)) return;
+  event.preventDefault(); // a dropped file must not replace the tool
+  const file = draggedFile(event.dataTransfer);
+  if (file) void openFile(file);
+}
+document.addEventListener('dragover', dragOver);
+document.addEventListener('drop', dropped);
+document.addEventListener('dragleave', (event) => {
+  if (!event.relatedTarget) document.body.classList.remove('dropping');
+});
+void preview.onFileDrag(dragOver, dropped);
+void replayFrame.onFileDrag(dragOver, dropped);
+
+// --- Link to this test -------------------------------------------------
+
+function clearLink() {
+  $('share-note').textContent = '';
+  $('share-link').hidden = true;
+}
+
+$('share').addEventListener('click', () => void (async () => {
+  const note = $('share-note');
+  const box = $<HTMLTextAreaElement>('share-link');
+  clearLink();
+  try {
+    const link = await makeLink(location.href, {
+      sample: source.sample,
+      html: source.html,
+      target: target ? pathTo(target) : null,
+      seed: $<HTMLInputElement>('seed').value,
+      runs: Math.min(200, Math.max(1, Math.trunc(Number($<HTMLInputElement>('runs').value)) || 20)),
+      testId: $<HTMLInputElement>('testid').value,
+      locators: $<HTMLTextAreaElement>('custom').value,
+      rules: $<HTMLTextAreaElement>('rules').value,
+    });
+    try {
+      await navigator.clipboard.writeText(link);
+      note.textContent = `Link copied (${link.length.toLocaleString('en')} characters).`;
+    } catch {
+      box.value = link;
+      box.hidden = false;
+      box.select();
+      note.textContent = 'Copy the link below.';
+    }
+  } catch (error) {
+    note.textContent = error instanceof ShareError ? error.message : 'The link could not be made.';
+  }
+})());
+
+/** Opens the test in the address, if there is one, and takes it out of the address bar again. */
+async function openLink(): Promise<boolean> {
+  if (!location.hash.startsWith(SHARE_PREFIX)) return false;
+  const packed = location.hash.slice(SHARE_PREFIX.length);
+  history.replaceState(null, '', location.pathname + location.search);
+  try {
+    const test = await decodeTest(packed);
+    const sample = test.sample !== null && SAMPLES[test.sample] ? test.sample : null;
+    if (test.sample !== null && !sample) throw new ShareError('This link names a sample page that this version does not have.');
+    $<HTMLInputElement>('seed').value = test.seed;
+    $<HTMLInputElement>('runs').value = String(test.runs);
+    $<HTMLInputElement>('testid').value = test.testId;
+    $<HTMLTextAreaElement>('custom').value = test.locators;
+    $<HTMLTextAreaElement>('rules').value = test.rules;
+    $<HTMLDetailsElement>('rules-box').open = test.rules.trim() !== '';
+    await openPage(sample ? (SAMPLES[sample]?.html ?? '') : test.html, sample, { target: test.target });
+    if (!$('page-note').textContent) $('page-note').textContent = 'Opened from a link.';
+    return true;
+  } catch (error) {
+    await openPage(listing, 'shop-listing');
+    $('page-note').textContent = error instanceof ShareError ? error.message : 'This link could not be opened.';
+    return true;
+  }
+}
+window.addEventListener('hashchange', () => void openLink());
+
 $('find').addEventListener('submit', (event) => {
   event.preventDefault();
   const error = $('find-error');
@@ -337,4 +455,4 @@ void preview.onPick((shown) => {
   const el = elementAt(page, pathTo(shown));
   if (el) void select(clickable(el));
 });
-void openPage(listing, 'shop-listing');
+void openLink().then((opened) => (opened ? undefined : openPage(listing, 'shop-listing')));

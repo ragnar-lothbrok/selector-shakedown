@@ -40,6 +40,10 @@ form > * + * { margin-top: 8px; }
 .fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 10px; }
 .fields input { font-weight: 400; }
 .inline { display: flex; gap: 8px; }
+.actions { display: flex; flex-wrap: wrap; gap: 8px; }
+summary { cursor: pointer; font-size: 14px; font-weight: 600; }
+#rules-box > * + * { margin-top: 8px; }
+body.dropping .page { outline: 3px dashed var(--accent); outline-offset: 6px; border-radius: 8px; }
 .hint { font-size: 14px; color: var(--soft); }
 .hint:empty, .error:empty { display: none; }
 .error { font-size: 14px; color: var(--wrong-ink); }

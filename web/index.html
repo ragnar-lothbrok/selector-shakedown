@@ -26,6 +26,8 @@
           <button type="button" data-sample="product-page">Product page</button>
           <button type="button" data-sample="signup-form">Form</button>
           <button type="button" id="paste-toggle" aria-expanded="false" aria-controls="paste">Paste HTML</button>
+          <button type="button" id="file-open">Open file</button>
+          <input type="file" id="file" accept=".html,.htm,.xhtml,text/html" hidden aria-label="HTML file">
         </div>
       </div>
       <form id="paste" hidden>
@@ -35,7 +37,7 @@
         <button type="submit" class="primary">Load page</button>
       </form>
       <p id="page-note" class="hint" role="status"></p>
-      <p class="hint" id="pick-hint">Click any element to test it.</p>
+      <p class="hint" id="pick-hint">Click any element to test it. To use a page of your own, paste it, open a file, or drop an HTML file anywhere here.</p>
       <iframe id="preview" title="Page preview" sandbox="allow-same-origin"></iframe>
       <nav id="crumbs" aria-label="Selected element and its parents"></nav>
       <form id="find">
@@ -51,7 +53,19 @@
           <label>Runs per change <input id="runs" type="number" min="1" max="200" value="20"></label>
           <label>Test id attribute <input id="testid" value="data-testid" autocomplete="off" spellcheck="false"></label>
         </div>
-        <button type="submit" class="primary">Run again</button>
+        <details id="rules-box">
+          <summary>Your own change rules</summary>
+          <label for="rules">Rules as JSON</label>
+          <textarea id="rules" rows="7" spellcheck="false" placeholder='[{ "id": "test-id-renamed", "steps": [{ "action": "rename-attribute", "from": "data-testid", "to": "data-qa" }] }]'></textarea>
+          <p class="hint">Tested next to the built-in changes. <a href="./docs/how-it-works.html#rules">Format and examples</a></p>
+        </details>
+        <div class="actions">
+          <button type="submit" class="primary">Run again</button>
+          <button type="button" id="share">Copy link to this test</button>
+        </div>
+        <p class="hint" id="share-note" role="status"></p>
+        <textarea id="share-link" rows="3" readonly hidden aria-label="Link to this test"></textarea>
+        <p class="hint">The link holds the page, the target and your settings in the part after #, which browsers do not send to a server. Anyone who gets the link can read the page in it. The link is made only when you press the button.</p>
       </form>
     </section>
 

@@ -45,7 +45,10 @@ if (report.recommendation) console.log(exportSnippets(report.recommendation).pla
 <tbody>
 <tr><td><code>shakedown(doc, target, options?)</code></td><td>Runs the whole test and returns a <a href="#report">report</a>. Throws if the target is not inside the body of <code>doc</code>.</td></tr>
 <tr><td><code>shakedownSteps(doc, target, options?)</code></td><td>The same work as a generator. It yields progress from 0 to 1 after each trial and returns the report, so a page can stay responsive.</td></tr>
-<tr><td><code>replayTrial(doc, target, trial)</code></td><td>Rebuilds the changed page of one trial from its <code>mutation</code> and <code>seed</code>. Returns <code>{ doc, target, change }</code>.</td></tr>
+<tr><td><code>replayTrial(doc, target, trial, extraMutations?)</code></td><td>Rebuilds the changed page of one trial from its <code>mutation</code> and <code>seed</code>. Returns <code>{ doc, target, change }</code>. If the run had <code>extraMutations</code>, pass the same ones.</td></tr>
+<tr><td><code>parseRules(input)</code></td><td>Reads <a href="how-it-works.html#rules">change rules</a>, given as a list or as <code>{ rules: [...] }</code>, and returns them as mutations for the <code>extraMutations</code> option. Throws <code>RuleError</code> with a message that names the rule and the step.</td></tr>
+<tr><td><code>RuleError</code></td><td>The error class for a mistake in a set of rules.</td></tr>
+<tr><td><code>RULE_ACTIONS</code>, <code>WRAP_TAGS</code></td><td>The actions a rule step may use, and the tags <code>wrap</code> may add.</td></tr>
 <tr><td><code>check(resolver, locator, target)</code></td><td>Runs one locator and returns the outcome, the number of matches and, when it is not the target, a description of the first match.</td></tr>
 <tr><td><code>parseLocator(text)</code></td><td>Reads CSS, XPath or a chain of Playwright calls into a locator object. Throws <code>LocatorSyntaxError</code> with a plain explanation.</td></tr>
 <tr><td><code>formatLocator(locator)</code></td><td>Writes a locator object back as text.</td></tr>
@@ -66,8 +69,17 @@ if (report.recommendation) console.log(exportSnippets(report.recommendation).pla
 <tr><td><code>locators</code></td><td><code>[]</code></td><td>Your own locators, as text.</td></tr>
 <tr><td><code>generate</code></td><td><code>true</code></td><td>Set to <code>false</code> to test only your locators.</td></tr>
 <tr><td><code>mutations</code></td><td>all</td><td>Ids of the kinds of change to use.</td></tr>
+<tr><td><code>extraMutations</code></td><td><code>[]</code></td><td>Kinds of change of your own, tested next to the built-in ones. Make them with <code>parseRules</code>, or write an object with <code>id</code>, <code>label</code>, <code>description</code> and <code>apply</code>. An <code>apply</code> of your own must leave the target in the page.</td></tr>
 <tr><td><code>testIdAttribute</code></td><td><code>"data-testid"</code></td><td>Attribute that <code>getByTestId</code> reads. Also accepted by <code>Resolver</code> and <code>exportSnippets</code>.</td></tr>
 </tbody></table></div>
+
+<h3>Rules of your own</h3>
+<pre><code>import { parseRules, shakedown } from &#x27;selector-shakedown&#x27;;
+
+const extraMutations = parseRules([
+  { id: &#x27;test-id-renamed&#x27;, steps: [{ action: &#x27;rename-attribute&#x27;, from: &#x27;data-testid&#x27;, to: &#x27;data-qa&#x27; }] },
+]);
+const report = shakedown(doc, target, { extraMutations });</code></pre>
 
 <h2 id="report">Report format</h2>
 <p>This is what <code>shakedown</code> returns and what <code>--json</code> prints.</p>
@@ -141,6 +153,16 @@ if (report.recommendation) console.log(exportSnippets(report.recommendation).pla
   }
 }</code></pre>
 <p>The example is shortened: <code>mutations</code>, <code>tested</code> and <code>byMutation</code> have more entries in real output.</p>
+
+<h2 id="config-report">Output of a config run</h2>
+<p>What <code>--config</code> prints with <code>--json</code>.</p>
+<div class="scroll"><table>
+<thead><tr><th>Field</th><th>Meaning</th></tr></thead>
+<tbody>
+<tr><td><code>summary</code></td><td>Three counts: <code>targets</code>, the <code>locators</code> of yours that were checked, and how many <code>failed</code> a check.</td></tr>
+<tr><td><code>failures</code></td><td>One entry per failed check: the name of the <code>target</code> and the <code>locator</code> as text. Empty when everything passed.</td></tr>
+<tr><td><code>targets</code></td><td>One entry per target, in the order of the file: its <code>name</code>, whether it <code>passed</code>, and its <code>report</code> in the format above.</td></tr>
+</tbody></table></div>
 </main>
 <footer>MIT licence. Survival rates describe synthetic page changes, not the odds on a real site.</footer>
 </body>

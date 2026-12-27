@@ -78,6 +78,13 @@ export class PageFrame {
     }
   }
 
+  /** Files dragged over the frame would otherwise open in it. They are handed to the page. */
+  async onFileDrag(over: (event: DragEvent) => void, drop: (event: DragEvent) => void): Promise<void> {
+    const view = await this.ready;
+    view.addEventListener('dragover', over);
+    view.addEventListener('drop', drop);
+  }
+
   async onPick(handler: (el: Element) => void): Promise<void> {
     const view = await this.ready;
     const elementOf = (event: Event) => {

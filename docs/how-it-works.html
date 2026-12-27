@@ -41,6 +41,58 @@
 </tbody></table></div>
 <p>Each kind runs 20 times by default, with different random choices each time. The choices come from a seed, so the same page, target, seed and number of runs always give the same report. A kind is left out of the count when the page has nothing for it to change, for example a page with no generated ids.</p>
 
+<h2 id="rules">Your own change rules</h2>
+<p>The built-in changes are guesses about what sites do in general. If you know what your own site is about to do, such as renaming an attribute or rewording a button, you can write that down as a rule and test against it. Rules are JSON. Each rule becomes one more kind of change, with its own id, and is tested next to the built-in ones.</p>
+<pre><code>{
+  &quot;rules&quot;: [
+    {
+      &quot;id&quot;: &quot;test-id-renamed&quot;,
+      &quot;label&quot;: &quot;Test ids move to data-qa&quot;,
+      &quot;description&quot;: &quot;The team renames data-testid to data-qa across the site.&quot;,
+      &quot;steps&quot;: [
+        { &quot;action&quot;: &quot;rename-attribute&quot;, &quot;from&quot;: &quot;data-testid&quot;, &quot;to&quot;: &quot;data-qa&quot; }
+      ]
+    },
+    {
+      &quot;id&quot;: &quot;button-copy&quot;,
+      &quot;label&quot;: &quot;Button wording changes&quot;,
+      &quot;description&quot;: &quot;\&quot;Add to cart\&quot; becomes \&quot;Add to basket\&quot; on about half of the buttons.&quot;,
+      &quot;steps&quot;: [
+        { &quot;action&quot;: &quot;replace-text&quot;, &quot;where&quot;: &quot;button&quot;, &quot;from&quot;: &quot;Add to cart&quot;, &quot;to&quot;: &quot;Add to basket&quot;, &quot;chance&quot;: 0.5 }
+      ]
+    },
+    {
+      &quot;id&quot;: &quot;card-wrapper&quot;,
+      &quot;label&quot;: &quot;Cards get a wrapper&quot;,
+      &quot;description&quot;: &quot;Every product card is wrapped in a new container and loses its colour swatch.&quot;,
+      &quot;steps&quot;: [
+        { &quot;action&quot;: &quot;wrap&quot;, &quot;where&quot;: &quot;li&quot;, &quot;tag&quot;: &quot;div&quot; },
+        { &quot;action&quot;: &quot;remove-element&quot;, &quot;where&quot;: &quot;.swatch&quot; }
+      ]
+    }
+  ]
+}</code></pre>
+<p>That is <code>examples/rules.json</code>. A rule has an <code>id</code> (lower case letters, digits and dashes), an optional <code>label</code> and <code>description</code> for the report, and a list of <code>steps</code>. The steps run in order. Each step has an <code>action</code>:</p>
+<div class="scroll"><table>
+<thead><tr><th>Action</th><th>Fields</th><th>What it does</th></tr></thead>
+<tbody>
+<tr><td class="action"><code>rename-attribute</code></td><td><code>from</code>, <code>to</code></td><td>Moves the value of one attribute to a new attribute name.</td></tr>
+<tr><td class="action"><code>remove-attribute</code></td><td><code>name</code> of the attribute</td><td>Removes an attribute.</td></tr>
+<tr><td class="action"><code>set-attribute</code></td><td><code>name</code>, <code>value</code>, <code>where</code></td><td>Sets an attribute. Event handlers and <code>style</code> are refused.</td></tr>
+<tr><td class="action"><code>rename-class</code></td><td><code>from</code>, <code>to</code></td><td>Renames one class and leaves the element's other classes alone.</td></tr>
+<tr><td class="action"><code>replace-text</code></td><td><code>from</code>, <code>to</code></td><td>Replaces a piece of visible text. Attributes such as <code>aria-label</code> are not text; use <code>set-attribute</code> for those.</td></tr>
+<tr><td class="action"><code>remove-element</code></td><td><code>where</code>, always</td><td>Removes elements. The target and the elements it sits in are never removed.</td></tr>
+<tr><td class="action"><code>wrap</code></td><td><code>where</code>, optional <code>tag</code></td><td>Puts each element inside a new <code>div</code>, <code>span</code>, <code>section</code> or <code>article</code>. Default <code>div</code>.</td></tr>
+</tbody></table></div>
+<p>Every step may also have:</p>
+<ul>
+<li><code>where</code>: a CSS selector. The step acts only on elements it matches. Without it, the step acts on the whole page. <code>set-attribute</code>, <code>remove-element</code> and <code>wrap</code> must have one.</li>
+<li><code>chance</code>: a number above 0 and up to 1. Each matching element is changed with that probability, chosen from the seed. Without it, every match is changed.</li>
+</ul>
+<p>A rule without <code>chance</code> does the same thing in every trial. It still runs as many times as the other kinds of change, so that every kind weighs the same in the totals. A rule that finds nothing to change on a page is left out of the count for that page, like the built-in ones.</p>
+<p>Rules never touch <code>&lt;head&gt;</code>. A rule with a mistake in it is refused with a message that names the rule and the step; it is never half applied.</p>
+<p>Where rules can be used: <code>--rules</code> on the <a href="cli.html">command line</a>, the <code>rules</code> field of a <a href="cli.html#config">config file</a>, <code>parseRules</code> in the <a href="api.html">module</a>, and "Your own change rules" on the web page.</p>
+
 <h2>The four outcomes</h2>
 <div class="scroll"><table>
 <thead><tr><th>Outcome</th><th>Meaning</th></tr></thead>

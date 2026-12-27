@@ -43,6 +43,9 @@ What each test file covers:
 | `test/locators.test.ts` | Reading locators and matching them: roles, names, labels, text, chains |
 | `test/shakedown.test.ts` | Uniqueness, the four outcomes including the wrong-element case, repeatability, the recommendation and snippets |
 | `test/cli.test.ts` | The command line tool: output, JSON, exit codes, and one run of the compiled command |
+| `test/rules.test.ts` | Change rules: what each action does, every refusal, and rules inside a run |
+| `test/config.test.ts` | `--rules` and `--config`: output, exit codes, and every mistake in a file that must be refused |
+| `test/web.test.ts` | The parts of the web page that run without a browser: packing a test into a link and reading an opened file |
 | `test/docs.test.ts` | That `docs/` mentions every option, export, kind of change and report field |
 
 If you change how locators are matched, also run the comparison against real Playwright. It loads changed pages in Chrome and must report 0 differences.

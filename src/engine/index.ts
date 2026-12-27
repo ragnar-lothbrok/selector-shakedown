@@ -2,6 +2,7 @@ export { parseLocator, formatLocator, LocatorSyntaxError, type Locator, type Ste
 export { Resolver, type ResolveOptions } from './resolve.js';
 export { generateCandidates } from './generate.js';
 export { MUTATIONS, type Mutation, type MutationContext } from './mutations.js';
+export { parseRules, RuleError, RULE_ACTIONS, WRAP_TAGS, type RuleAction } from './rules.js';
 export { createRng, type Rng } from './rng.js';
 export { exportSnippets, type Snippets } from './snippets.js';
 export type { Recommendation } from './recommend.js';

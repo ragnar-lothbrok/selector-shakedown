@@ -1,8 +1,10 @@
 import { readFileSync } from 'node:fs';
+import { dirname, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import { JSDOM } from 'jsdom';
 import {
-  DEFAULT_RUNS, DEFAULT_SEED, MUTATIONS, Resolver, exportSnippets, parseLocator, shakedown, type LocatorReport, type Report,
+  DEFAULT_RUNS, DEFAULT_SEED, MUTATIONS, Resolver, RuleError, exportSnippets, parseLocator, parseRules, shakedown,
+  type LocatorReport, type Mutation, type Report, type Snippets,
 } from './engine/index.js';
 
 const HELP = `selector-shakedown: see which locators survive page changes
@@ -10,6 +12,7 @@ const HELP = `selector-shakedown: see which locators survive page changes
 Usage
   selector-shakedown <page.html> --target <locator> [options]
   selector-shakedown <page.html> --selector <locator> [--selector <locator>] [options]
+  selector-shakedown --config <file.json> [--json] [--trials] [--snippets]
 
 The target is the element you mean. Without --target it is whatever the first
 --selector finds. Locators may be CSS, XPath, or Playwright calls such as
@@ -23,12 +26,15 @@ Options
       --runs <n>              Trials per mutation type (default ${DEFAULT_RUNS})
       --seed <text>           Seed (default "${DEFAULT_SEED}")
       --mutation <id>         Use only this mutation type; repeat for more
+      --rules <file>          JSON file with change rules of your own, tested as well
       --test-id <attribute>   Attribute for getByTestId (default data-testid)
       --json                  Print JSON instead of a table
       --trials                Include every trial in the JSON
       --snippets              Print Playwright, Cypress and plain JS snippets
       --min-survival <0-100>  Exit 1 if one of your locators survives less often
       --fail-on-wrong         Exit 1 if one of your locators finds a wrong element
+  -c, --config <file>         JSON file that lists several targets; one summary
+                              and one exit code for all of them
   -h, --help                  Show this help
 
 Mutation types
@@ -57,6 +63,8 @@ function readOptions(args: string[]) {
       runs: { type: 'string' },
       seed: { type: 'string' },
       mutation: { type: 'string', multiple: true },
+      rules: { type: 'string' },
+      config: { type: 'string', short: 'c' },
       'test-id': { type: 'string' },
       json: { type: 'boolean' },
       trials: { type: 'boolean' },
@@ -86,7 +94,7 @@ function reason(report: LocatorReport): string {
   return `finds ${baseline.matches} elements on the original page`;
 }
 
-function printReport(report: Report, { out }: Output) {
+function printReport(report: Report, { out }: Output, footer = true) {
   const trials = report.trials.length;
   out(`Target  ${report.target}`);
   out(`Trials  ${trials} changed copies of the page (seed "${report.seed}", ${report.runs} per mutation type)`);
@@ -117,7 +125,233 @@ function printReport(report: Report, { out }: Output) {
   } else {
     out('\nNo locator is worth recommending for this element.');
   }
-  out('\nThese rates describe the synthetic changes above, not the odds on a real site.');
+  if (footer) out('\nThese rates describe the synthetic changes above, not the odds on a real site.');
+}
+
+/** One page, one target and the locators to test on it. */
+interface Job {
+  page: string;
+  target?: string;
+  locators: string[];
+  generate: boolean;
+  runs: number;
+  seed?: string;
+  mutations?: string[];
+  testId?: string;
+  minimum: number | null;
+  failOnWrong: boolean;
+  rules: readonly Mutation[];
+}
+
+function checkNumbers(job: Pick<Job, 'runs' | 'minimum' | 'testId'>, names: { runs: string; minimum: string; testId: string }) {
+  if (!Number.isInteger(job.runs) || job.runs < 1 || job.runs > 1000) throw new InputError(`${names.runs} must be a whole number from 1 to 1000`);
+  if (job.minimum !== null && !(job.minimum >= 0 && job.minimum <= 100)) throw new InputError(`${names.minimum} must be from 0 to 100`);
+  if (job.testId !== undefined && !/^[a-zA-Z_][\w-]*$/.test(job.testId)) throw new InputError(`${names.testId} must be an attribute name`);
+}
+
+function readJson(file: string, what: string): unknown {
+  let text: string;
+  try {
+    text = readFileSync(file, 'utf8');
+  } catch {
+    throw new InputError(`Cannot read the ${what} ${file}`);
+  }
+  try {
+    return JSON.parse(text);
+  } catch (error) {
+    throw new InputError(`The ${what} ${file} is not valid JSON: ${error instanceof Error ? error.message : String(error)}`);
+  }
+}
+
+function readRules(input: unknown): Mutation[] {
+  try {
+    return parseRules(input);
+  } catch (error) {
+    if (error instanceof RuleError) throw new InputError(error.message);
+    throw error;
+  }
+}
+
+function runJob(job: Job) {
+  let html: string;
+  try {
+    html = readFileSync(job.page === '-' ? 0 : job.page, 'utf8');
+  } catch {
+    throw new InputError(`Cannot read the page ${job.page}`);
+  }
+  // jsdom does not run scripts or load resources unless it is told to.
+  const doc = new JSDOM(html).window.document;
+  const resolverOptions = job.testId ? { testIdAttribute: job.testId } : {};
+  const targetText = job.target ?? job.locators[0];
+  if (!targetText) throw new InputError('Give --target or at least one --selector.');
+  const found = new Resolver(doc, resolverOptions).find(parseLocator(targetText));
+  const target = found[0];
+  if (!target || found.length > 1) {
+    throw new InputError(`The target must match exactly one element, but ${targetText} matches ${found.length}`);
+  }
+  let report: Report;
+  try {
+    report = shakedown(doc, target, {
+      ...resolverOptions,
+      runs: job.runs,
+      locators: job.locators,
+      generate: job.generate,
+      extraMutations: job.rules,
+      ...(job.seed === undefined ? {} : { seed: job.seed }),
+      ...(job.mutations ? { mutations: job.mutations } : {}),
+    });
+  } catch (error) {
+    if (error instanceof RuleError) throw new InputError(error.message);
+    throw error;
+  }
+  const snippets = report.recommendation ? exportSnippets(report.recommendation, resolverOptions) : null;
+  const own = [...report.tested, ...report.rejected].filter((r) => r.source === 'custom');
+  const failed = own.filter((r) => {
+    if (r.baseline.outcome !== 'survived') return job.minimum !== null || job.failOnWrong;
+    return (job.minimum !== null && r.survived * 100 < job.minimum * r.trials) || (job.failOnWrong && r.wrong > 0);
+  });
+  return { report, snippets, failed };
+}
+
+function reportAsJson(report: Report, snippets: Snippets | null, show: { snippets?: boolean | undefined; trials?: boolean | undefined }) {
+  const { trials, recommendation, ...rest } = report;
+  return {
+    ...rest,
+    recommendation: recommendation && {
+      primary: recommendation.primary.text,
+      fallbacks: recommendation.fallbacks.map((r) => r.text),
+      chain: recommendation.chain,
+    },
+    ...(show.snippets ? { snippets } : {}),
+    ...(show.trials ? { trials } : {}),
+  };
+}
+
+const snippetText = (snippets: Snippets) =>
+  `\n--- Playwright\n${snippets.playwright}\n--- Cypress\n${snippets.cypress}\n--- Plain JS\n${snippets.javascript}`;
+
+// --- Config file: several targets in one run ---------------------------
+
+const SHARED_KEYS = ['seed', 'runs', 'testId', 'generate', 'mutations', 'minSurvival', 'failOnWrong'] as const;
+export const CONFIG_KEYS = [...SHARED_KEYS, 'page', 'rules', 'targets'];
+export const TARGET_KEYS = [...SHARED_KEYS, 'name', 'page', 'target', 'selectors'];
+const NOT_WITH_CONFIG = ['target', 'selector', 'selectors', 'runs', 'seed', 'mutation', 'test-id', 'min-survival', 'fail-on-wrong', 'rules'] as const;
+
+type Settings = Partial<Pick<Job, 'seed' | 'runs' | 'testId' | 'generate' | 'mutations' | 'failOnWrong'>> & { minimum?: number };
+
+function readSettings(raw: Record<string, unknown>, at: string): Settings {
+  const out: Settings = {};
+  const type = (key: string, wanted: string, ok: boolean) => {
+    if (!ok) throw new InputError(`${at}: "${key}" must be ${wanted}`);
+  };
+  if (raw.seed !== undefined) { type('seed', 'text', typeof raw.seed === 'string'); out.seed = raw.seed as string; }
+  if (raw.runs !== undefined) { type('runs', 'a number', typeof raw.runs === 'number'); out.runs = raw.runs as number; }
+  if (raw.testId !== undefined) { type('testId', 'text', typeof raw.testId === 'string'); out.testId = raw.testId as string; }
+  if (raw.generate !== undefined) { type('generate', 'true or false', typeof raw.generate === 'boolean'); out.generate = raw.generate as boolean; }
+  if (raw.failOnWrong !== undefined) { type('failOnWrong', 'true or false', typeof raw.failOnWrong === 'boolean'); out.failOnWrong = raw.failOnWrong as boolean; }
+  if (raw.minSurvival !== undefined) { type('minSurvival', 'a number', typeof raw.minSurvival === 'number'); out.minimum = raw.minSurvival as number; }
+  if (raw.mutations !== undefined) {
+    type('mutations', 'a list of ids', Array.isArray(raw.mutations) && raw.mutations.every((m) => typeof m === 'string') && raw.mutations.length > 0);
+    out.mutations = raw.mutations as string[];
+  }
+  return out;
+}
+
+const isObject = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value);
+
+function readConfig(file: string): Array<Job & { name: string }> {
+  const raw = readJson(file, 'config file');
+  if (!isObject(raw)) throw new InputError('The config file must hold an object with a "targets" list');
+  for (const key of Object.keys(raw)) {
+    if (!CONFIG_KEYS.includes(key)) throw new InputError(`Config file: unknown field "${key}". Known: ${CONFIG_KEYS.join(', ')}`);
+  }
+  const folder = dirname(resolve(file));
+  const shared = readSettings(raw, 'Config file');
+  if (raw.page !== undefined && typeof raw.page !== 'string') throw new InputError('Config file: "page" must be a file path');
+  let rules: Mutation[] = [];
+  if (typeof raw.rules === 'string') rules = readRules(readJson(resolve(folder, raw.rules), 'rules file'));
+  else if (raw.rules !== undefined) rules = readRules(raw.rules);
+  if (!Array.isArray(raw.targets) || raw.targets.length === 0) throw new InputError('Config file: "targets" must be a list with at least one entry');
+
+  const names = new Set<string>();
+  return raw.targets.map((entry, i) => {
+    const fallbackName = `Target ${i + 1}`;
+    if (!isObject(entry)) throw new InputError(`${fallbackName} must be an object`);
+    const name = entry.name === undefined ? fallbackName : entry.name;
+    if (typeof name !== 'string' || !name.trim()) throw new InputError(`${fallbackName}: "name" must be text`);
+    if (names.has(name)) throw new InputError(`Two targets are named "${name}"`);
+    names.add(name);
+    for (const key of Object.keys(entry)) {
+      if (!TARGET_KEYS.includes(key)) throw new InputError(`${name}: unknown field "${key}". Known: ${TARGET_KEYS.join(', ')}`);
+    }
+    const page = entry.page ?? raw.page;
+    if (typeof page !== 'string' || !page) throw new InputError(`${name}: give "page", here or at the top of the file`);
+    if (entry.target !== undefined && (typeof entry.target !== 'string' || !entry.target)) throw new InputError(`${name}: "target" must be a locator as text`);
+    const selectors = entry.selectors;
+    if (!Array.isArray(selectors) || selectors.length === 0 || !selectors.every((s) => typeof s === 'string' && s.trim())) {
+      throw new InputError(`${name}: "selectors" must be a list with at least one locator`);
+    }
+    const settings = { ...shared, ...readSettings(entry, name) };
+    const job = {
+      name,
+      page: resolve(folder, page),
+      ...(typeof entry.target === 'string' ? { target: entry.target } : {}),
+      locators: selectors as string[],
+      generate: settings.generate ?? false,
+      runs: settings.runs ?? DEFAULT_RUNS,
+      ...(settings.seed === undefined ? {} : { seed: settings.seed }),
+      ...(settings.mutations ? { mutations: settings.mutations } : {}),
+      ...(settings.testId === undefined ? {} : { testId: settings.testId }),
+      minimum: settings.minimum ?? null,
+      failOnWrong: settings.failOnWrong ?? false,
+      rules,
+    };
+    checkNumbers(job, { runs: `${name}: "runs"`, minimum: `${name}: "minSurvival"`, testId: `${name}: "testId"` });
+    return job;
+  });
+}
+
+function executeConfig(file: string, values: ReturnType<typeof readOptions>['values'], output: Output): number {
+  const { out, err } = output;
+  for (const option of NOT_WITH_CONFIG) {
+    if (values[option] !== undefined) throw new InputError(`--${option} cannot be used with --config. Put it in the config file`);
+  }
+  if (!values.generate) throw new InputError('--no-generate cannot be used with --config. Put "generate" in the config file');
+  const jobs = readConfig(file);
+  // Every target is read and run before anything is printed, so bad input never leaves half a report.
+  const results = jobs.map((job) => {
+    try {
+      return { job, ...runJob(job) };
+    } catch (error) {
+      throw new InputError(`${job.name}: ${error instanceof Error ? error.message : String(error)}`);
+    }
+  });
+  const checked = results.reduce((sum, r) => sum + r.job.locators.length, 0);
+  const failures = results.flatMap((r) => r.failed.map((f) => ({ target: r.job.name, locator: f.text })));
+  const summary = { targets: results.length, locators: checked, failed: failures.length };
+
+  if (values.json) {
+    out(JSON.stringify({
+      summary,
+      failures,
+      targets: results.map((r) => ({
+        name: r.job.name,
+        passed: r.failed.length === 0,
+        report: reportAsJson(r.report, r.snippets, values),
+      })),
+    }, null, 2));
+  } else {
+    for (const r of results) {
+      out(`=== ${r.job.name}`);
+      printReport(r.report, output, false);
+      if (values.snippets && r.snippets) out(snippetText(r.snippets));
+      out('');
+    }
+    out(`${summary.targets} target${summary.targets === 1 ? '' : 's'}, ${checked} of your locators, ${failures.length} failed a check`);
+    out('These rates describe the synthetic changes above, not the odds on a real site.');
+  }
+  for (const failure of failures) err(`Check failed: ${failure.target}: ${failure.locator}`);
+  return failures.length ? 1 : 0;
 }
 
 function execute(args: string[], output: Output): number {
@@ -127,6 +361,10 @@ function execute(args: string[], output: Output): number {
     out(HELP);
     return 0;
   }
+  if (values.config !== undefined) {
+    if (positionals.length) throw new InputError('With --config, pages are named in the config file, not on the command line');
+    return executeConfig(values.config, values, output);
+  }
   const [file, ...extra] = positionals;
   if (!file) throw new InputError('Give an HTML file. See --help.');
   if (extra.length) throw new InputError(`Unexpected argument "${extra[0]}". Put quotes around locators.`);
@@ -135,60 +373,32 @@ function execute(args: string[], output: Output): number {
   if (values.selectors) {
     locators.push(...readFileSync(values.selectors, 'utf8').split(/\r?\n/).map((l) => l.trim()).filter((l) => l && !l.startsWith('#')));
   }
-  const targetText = values.target ?? locators[0];
-  if (!targetText) throw new InputError('Give --target or at least one --selector.');
-  const runs = values.runs === undefined ? DEFAULT_RUNS : Number(values.runs);
-  if (!Number.isInteger(runs) || runs < 1 || runs > 1000) throw new InputError('--runs must be a whole number from 1 to 1000');
-  const minimum = values['min-survival'] === undefined ? null : Number(values['min-survival']);
-  if (minimum !== null && !(minimum >= 0 && minimum <= 100)) throw new InputError('--min-survival must be from 0 to 100');
-  if (values['test-id'] !== undefined && !/^[a-zA-Z_][\w-]*$/.test(values['test-id'])) throw new InputError('--test-id must be an attribute name');
-  if ((minimum !== null || values['fail-on-wrong']) && locators.length === 0) {
+  if (!values.target && !locators[0]) throw new InputError('Give --target or at least one --selector.');
+  const job: Job = {
+    page: file,
+    ...(values.target === undefined ? {} : { target: values.target }),
+    locators,
+    generate: values.generate,
+    runs: values.runs === undefined ? DEFAULT_RUNS : Number(values.runs),
+    ...(values.seed === undefined ? {} : { seed: values.seed }),
+    ...(values.mutation ? { mutations: values.mutation } : {}),
+    ...(values['test-id'] === undefined ? {} : { testId: values['test-id'] }),
+    minimum: values['min-survival'] === undefined ? null : Number(values['min-survival']),
+    failOnWrong: values['fail-on-wrong'] ?? false,
+    rules: values.rules === undefined ? [] : readRules(readJson(values.rules, 'rules file')),
+  };
+  checkNumbers(job, { runs: '--runs', minimum: '--min-survival', testId: '--test-id' });
+  if ((job.minimum !== null || job.failOnWrong) && locators.length === 0) {
     throw new InputError('--min-survival and --fail-on-wrong check your own locators, so give at least one --selector');
   }
 
-  // jsdom does not run scripts or load resources unless it is told to.
-  const doc = new JSDOM(readFileSync(file === '-' ? 0 : file, 'utf8')).window.document;
-  const resolverOptions = values['test-id'] ? { testIdAttribute: values['test-id'] } : {};
-  const found = new Resolver(doc, resolverOptions).find(parseLocator(targetText));
-  const target = found[0];
-  if (!target || found.length > 1) {
-    throw new InputError(`The target must match exactly one element, but ${targetText} matches ${found.length}`);
-  }
-
-  const report = shakedown(doc, target, {
-    ...resolverOptions,
-    runs,
-    locators,
-    generate: values.generate,
-    ...(values.seed === undefined ? {} : { seed: values.seed }),
-    ...(values.mutation ? { mutations: values.mutation } : {}),
-  });
-  const snippets = report.recommendation ? exportSnippets(report.recommendation, resolverOptions) : null;
-
+  const { report, snippets, failed } = runJob(job);
   if (values.json) {
-    const { trials, recommendation, ...rest } = report;
-    out(JSON.stringify({
-      ...rest,
-      recommendation: recommendation && {
-        primary: recommendation.primary.text,
-        fallbacks: recommendation.fallbacks.map((r) => r.text),
-        chain: recommendation.chain,
-      },
-      ...(values.snippets ? { snippets } : {}),
-      ...(values.trials ? { trials } : {}),
-    }, null, 2));
+    out(JSON.stringify(reportAsJson(report, snippets, values), null, 2));
   } else {
     printReport(report, output);
-    if (values.snippets && snippets) {
-      out(`\n--- Playwright\n${snippets.playwright}\n--- Cypress\n${snippets.cypress}\n--- Plain JS\n${snippets.javascript}`);
-    }
+    if (values.snippets && snippets) out(snippetText(snippets));
   }
-
-  const own = [...report.tested, ...report.rejected].filter((r) => r.source === 'custom');
-  const failed = own.filter((r) => {
-    if (r.baseline.outcome !== 'survived') return minimum !== null || values['fail-on-wrong'];
-    return (minimum !== null && r.survived * 100 < minimum * r.trials) || (values['fail-on-wrong'] && r.wrong > 0);
-  });
   for (const r of failed) err(`Check failed: ${r.text}`);
   return failed.length ? 1 : 0;
 }

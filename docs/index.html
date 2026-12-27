@@ -39,7 +39,9 @@
 <li><b>The evidence</b>Every failure names the change that caused it. In the browser you can open the changed page and see both elements outlined.</li>
 <li><b>A recommendation</b>A primary locator, with fallbacks only where they rescue cases the primary loses.</li>
 <li><b>Snippets</b>Playwright, Cypress and plain JavaScript, ready to paste.</li>
-<li><b>A build check</b>The command line tool can exit with an error when a locator is risky.</li>
+<li><b>A build check</b>The command line tool can exit with an error when a locator is risky. A <a href="cli.html#config">config file</a> checks many targets in one run.</li>
+<li><b>Your own changes</b>Describe what your site is about to do, such as renaming an attribute, as a <a href="how-it-works.html#rules">rule</a>, and test against that as well.</li>
+<li><b>Your own pages</b>In the browser, paste HTML, open a file or drop one on the page. A link can carry a whole test to someone else.</li>
 <li><b>A module</b>The engine is a TypeScript module that works on any standard <code>Document</code>.</li>
 </ul>
 
@@ -58,7 +60,7 @@
 <ul>
 <li>It does not run a browser. Locators are matched by its own code, written to follow Playwright. Stylesheets are not applied, so an element hidden by a CSS rule still counts as visible.</li>
 <li>It does not look inside shadow DOM or iframes, and it does not run the page's scripts.</li>
-<li>It does not send your HTML anywhere. The web page works on it inside the tab.</li>
+<li>It does not send your HTML anywhere. The web page works on it inside the tab. A link to a test is made only when you press the button for it, and then the page travels inside the link itself.</li>
 </ul>
 <p>The full list of limits is in the <a href="https://github.com/ragnar-lothbrok/selector-shakedown#known-limits">README</a>.</p>
 </main>

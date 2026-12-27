@@ -74,8 +74,10 @@ export interface ShakedownOptions {
   locators?: string[];
   /** Set to false to test only the locators you pass in. */
   generate?: boolean;
-  /** Mutation ids to use. Default: all. */
+  /** Mutation ids to use. Default: all, including extraMutations. */
   mutations?: string[];
+  /** Changes of your own, tested next to the built-in ones. parseRules makes them from data. */
+  extraMutations?: readonly Mutation[];
   testIdAttribute?: string;
 }
 
@@ -110,19 +112,24 @@ function copyPage(doc: Document, path: readonly number[]): Copy {
   return { doc: copy, target };
 }
 
-function selectMutations(ids: string[] | undefined): readonly Mutation[] {
-  if (!ids) return MUTATIONS;
+function selectMutations(ids: string[] | undefined, extra: readonly Mutation[] = []): readonly Mutation[] {
+  const known = [...MUTATIONS, ...extra];
+  const double = known.find((m, i) => known.findIndex((other) => other.id === m.id) !== i);
+  if (double) throw new Error(`Two mutations share the id "${double.id}"`);
+  if (!ids) return known;
   return ids.map((id) => {
-    const mutation = MUTATIONS.find((m) => m.id === id);
-    if (!mutation) throw new Error(`Unknown mutation "${id}". Known: ${MUTATIONS.map((m) => m.id).join(', ')}`);
+    const mutation = known.find((m) => m.id === id);
+    if (!mutation) throw new Error(`Unknown mutation "${id}". Known: ${known.map((m) => m.id).join(', ')}`);
     return mutation;
   });
 }
 
-/** Rebuilds the changed page from one trial. */
-export function replayTrial(doc: Document, target: Element, trial: Pick<Trial, 'mutation' | 'seed'>): Copy & { change: string | null } {
+/** Rebuilds the changed page from one trial. Pass the same extraMutations as the run had. */
+export function replayTrial(
+  doc: Document, target: Element, trial: Pick<Trial, 'mutation' | 'seed'>, extraMutations: readonly Mutation[] = [],
+): Copy & { change: string | null } {
   const copy = copyPage(doc, pathTo(target));
-  const [mutation] = selectMutations([trial.mutation]);
+  const [mutation] = selectMutations([trial.mutation], extraMutations);
   const change = (mutation as Mutation).apply({ ...copy, rng: createRng(trial.seed) });
   return { ...copy, change };
 }
@@ -135,7 +142,8 @@ export function* shakedownSteps(doc: Document, target: Element, options: Shakedo
   const runs = options.runs ?? DEFAULT_RUNS;
   if (!Number.isInteger(runs) || runs < 1) throw new Error('runs must be a whole number of 1 or more');
   const resolverOptions = options.testIdAttribute ? { testIdAttribute: options.testIdAttribute } : {};
-  const mutations = selectMutations(options.mutations);
+  const extra = options.extraMutations ?? [];
+  const mutations = selectMutations(options.mutations, extra);
 
   const resolver = new Resolver(doc, resolverOptions);
   const reports = baselineReports(resolver, target, options);
@@ -148,7 +156,7 @@ export function* shakedownSteps(doc: Document, target: Element, options: Shakedo
     let skipped = 0;
     for (let run = 0; run < runs; run++) {
       const trialSeed = `${seed}:${mutation.id}:${run}`;
-      const copy = replayTrial(doc, target, { mutation: mutation.id, seed: trialSeed });
+      const copy = replayTrial(doc, target, { mutation: mutation.id, seed: trialSeed }, extra);
       if (copy.change === null) {
         skipped++;
       } else {

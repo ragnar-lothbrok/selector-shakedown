@@ -34,6 +34,10 @@ It never fails loudly. In 34 of 180 changed pages it adds a different product to
 - Recommends a primary locator and adds fallbacks only where they help.
 - Exports Playwright, Cypress and plain JavaScript snippets.
 - Can fail a build when one of your locators is risky (`--min-survival`, `--fail-on-wrong`).
+- Checks many targets on many pages in one run, from a config file, with one summary and one exit code.
+- Tests changes you describe yourself, such as "`data-testid` becomes `data-qa`", next to the built-in ones.
+- In the browser, takes a page by paste, by opening a file or by dropping a file on the page.
+- Makes a link that carries a whole test (page, target, settings) to someone else.
 - Prints a table or JSON.
 
 ## Requirements
@@ -44,7 +48,9 @@ It never fails loudly. In 34 of 180 changed pages it adds a different product to
 
 ## Quick start
 
-**In the browser:** open the [page](https://ragnar-lothbrok.github.io/selector-shakedown/), load a sample or paste HTML, and click an element. Open any locator to see what broke it, and "See page" to look at the changed page. Your HTML stays in the tab.
+**In the browser:** open the [page](https://ragnar-lothbrok.github.io/selector-shakedown/), load a sample, paste HTML, open an HTML file or drop one on the page, and click an element. Open any locator to see what broke it, and "See page" to look at the changed page. Your HTML stays in the tab.
+
+"Copy link to this test" puts a link on the clipboard that reopens the same page, target, seed, locators and rules. The page travels inside the link, after the `#`, which browsers do not send to a server. Anyone who gets the link can read the page in it, so do not make one from a page you would not send to that person.
 
 **On the command line** (Node 22.13 or later):
 
@@ -86,6 +92,36 @@ node dist/cli.js page.html \
 
 Exit codes: `0` done, `1` a check you asked for failed, `2` bad input, such as a missing file or a target that matches several elements.
 
+Check a whole suite in one run. The config file lists pages, targets and your locators for each:
+
+```bash
+node dist/cli.js --config examples/shakedown.config.json
+```
+
+```
+=== Add to cart on the product page
+...
+192/213  90%      0          0       21  getByRole('button', { name: 'Add to cart' })  (yours)
+165/213  77%      0          0       48  getByTestId('add-to-cart')  (yours)
+...
+3 targets, 4 of your locators, 1 failed a check
+Check failed: Second card on the listing: li:nth-child(2) button
+```
+
+Test a change your own site is about to make. `examples/rules.json` describes, among others, a team renaming `data-testid` to `data-qa`:
+
+```bash
+node dist/cli.js examples/product-page.html -s "getByTestId('add-to-cart')" -s '#add-to-cart' --no-generate --rules examples/rules.json --mutation test-id-renamed
+```
+
+```
+  SURVIVED  WRONG  AMBIGUOUS  NOTHING  LOCATOR
+20/20 100%      0          0        0  #add-to-cart  (yours)
+ 0/20   0%      0          0       20  getByTestId('add-to-cart')  (yours)
+```
+
+The formats of both files are in the documentation: [config file](https://ragnar-lothbrok.github.io/selector-shakedown/docs/cli.html#config) and [change rules](https://ragnar-lothbrok.github.io/selector-shakedown/docs/how-it-works.html#rules).
+
 **From code:** install it from GitHub, along with jsdom to parse the page.
 
 ```bash
@@ -119,7 +155,7 @@ The engine works on any standard `Document`, so it runs in Node with jsdom and i
 
 ## Configuration
 
-There is no configuration file and there are no environment variables. Everything is an option.
+There are no environment variables and nothing is read unless you name it. Everything is an option; a config file (`--config`) is a way to write the options down for several targets at once.
 
 | Setting | Command line | Module option | Web page | Default |
 | --- | --- | --- | --- | --- |
@@ -129,6 +165,10 @@ There is no configuration file and there are no environment variables. Everythin
 | Your own locators | `--selector`, `--selectors` | `locators` | Your own locators | none |
 | Leave out the suggested locators | `--no-generate` | `generate: false` | not available | suggestions on |
 | Use only some kinds of change | `--mutation` | `mutations` | not available | all nine |
+| Change rules of your own | `--rules` | `extraMutations`, with `parseRules` | Your own change rules | none |
+| Several targets in one run | `--config` | call `shakedown` once per target | not available | one target |
+
+In a config file the same settings are spelt `seed`, `runs`, `testId`, `generate`, `mutations`, `minSurvival`, `failOnWrong` and `rules`.
 
 The [documentation](https://ragnar-lothbrok.github.io/selector-shakedown/docs/) has a page for the [command line](https://ragnar-lothbrok.github.io/selector-shakedown/docs/cli.html) and one for the [module and the JSON report](https://ragnar-lothbrok.github.io/selector-shakedown/docs/api.html).
 
@@ -195,6 +235,21 @@ A change type is left out of the count when the page has nothing for it to chang
 - **The snippets are generated text.** They have not been run inside a real Playwright or Cypress project.
 - **CSS and XPath are real.** They run through the DOM's own `querySelectorAll` and `document.evaluate`.
 
+## Decisions made for the owner to confirm
+
+These were product choices made while building the features above. Each took the cautious side and is easy to change.
+
+| Decision | What was chosen | Where to change it |
+| --- | --- | --- |
+| May pasted HTML sit in a link? | Yes, but only in a link the user asks for with a button. The address bar is never updated while working, the page sits after the `#` so it is not sent to the server, and when a link is opened it is taken out of the address bar and the history entry straight away. Nothing is stored in the browser. | `web/main.ts`, "Link to this test" |
+| How long may a link be? | 60,000 characters. A longer one is refused with a message, because chat and mail tools cut long links off. | `MAX_LINK` in `web/share.ts` |
+| Format of the config file | JSON, with unknown field names refused. No new dependency was needed. | `readConfig` in `src/command.ts` |
+| Suggested locators in a config run | Off unless the file says `"generate": true`, because the run is about your own locators. A single run still has them on. | `readConfig` in `src/command.ts` |
+| Options next to `--config` | Only `--json`, `--trials` and `--snippets`. Everything else must be in the file, so the file alone says what was checked. | `NOT_WITH_CONFIG` in `src/command.ts` |
+| Format of change rules | JSON with seven fixed actions. Rules cannot run code, cannot set event handlers or `style`, cannot touch `<head>` and cannot remove the target. At most 50 rules of 20 steps. | `src/engine/rules.ts` |
+| Weight of a rule without `chance` | It runs as often as every other kind of change, although each run is the same, so all kinds weigh the same in the totals. | `shakedownSteps` in `src/engine/shakedown.ts` |
+| Files the web page opens | Names ending in `.html`, `.htm`, `.xhtml` or `.txt`, or an HTML or plain text type, up to 2 MB, the same limit as pasting. | `web/files.ts` |
+
 ## Related
 
 [Selector Forge](https://github.com/Intuned/selector-forge) is a browser extension that generates selectors. If you already have a tool like that, paste its output here to see how it holds up.
@@ -228,7 +283,7 @@ node scripts/compare-with-playwright.mjs
 | `src/command.ts`, `src/cli.ts` | The command line tool and its thin entry file |
 | `web/` | The web page, built with Vite |
 | `docs/` | The documentation pages: plain HTML and CSS, no build step |
-| `examples/` | Three made-up sample pages |
+| `examples/` | Three made-up sample pages, a sample rules file and a sample config file |
 | `test/` | Unit tests, including one that keeps `docs/` in step with the code |
 | `scripts/` | The comparison against Playwright |
 
