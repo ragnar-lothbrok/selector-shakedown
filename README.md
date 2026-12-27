@@ -2,7 +2,9 @@
 
 Find out which selectors survive page changes, and which ones quietly pick the wrong element.
 
-**[Try it in your browser](https://ragnar-lothbrok.github.io/selector-shakedown/)**
+Selector Shakedown is a stress test for the selectors in browser tests. It is for people who write or maintain tests with Playwright, Cypress or plain DOM queries. It runs in a browser tab, on the command line, or as a module in your own scripts. There is no server and no account.
+
+**[Try it in your browser](https://ragnar-lothbrok.github.io/selector-shakedown/)** · [Documentation](https://ragnar-lothbrok.github.io/selector-shakedown/docs/) · [Contributing](CONTRIBUTING.md)
 
 Plenty of tools will write a selector for you. This one tries to break it. You pick an element, and the tool makes many changed copies of the page: new class hashes, extra wrappers, reordered cards, edited text and so on. In each copy it runs every locator and checks what came back.
 
@@ -21,6 +23,24 @@ $ node dist/cli.js examples/shop-listing.html -s 'li:nth-child(2) button' --no-g
 ```
 
 It never fails loudly. In 34 of 180 changed pages it adds a different product to the cart.
+
+## Features
+
+- Suggests locators for the element you pick: CSS, XPath, and Playwright `getByRole`, `getByLabel`, `getByText` and `getByTestId`. You can add your own.
+- Checks that each locator finds the target, and only the target, before testing it.
+- Applies nine kinds of page change, 20 times each by default. The same seed always gives the same result.
+- Counts four outcomes on their own: survived, found nothing, found several, found the wrong element.
+- Shows the change behind every failure. In the browser you can open the changed page and see the target and the wrong match outlined.
+- Recommends a primary locator and adds fallbacks only where they help.
+- Exports Playwright, Cypress and plain JavaScript snippets.
+- Can fail a build when one of your locators is risky (`--min-survival`, `--fail-on-wrong`).
+- Prints a table or JSON.
+
+## Requirements
+
+- Node 22.13 or later and npm, for the command line tool, the module and development.
+- A current browser for the web page. Nothing needs to be installed for that.
+- Google Chrome, only if you want to run the optional comparison against Playwright.
 
 ## Quick start
 
@@ -97,6 +117,21 @@ if (report.recommendation) console.log(exportSnippets(report.recommendation).pla
 
 The engine works on any standard `Document`, so it runs in Node with jsdom and in the browser.
 
+## Configuration
+
+There is no configuration file and there are no environment variables. Everything is an option.
+
+| Setting | Command line | Module option | Web page | Default |
+| --- | --- | --- | --- | --- |
+| Seed for the random choices | `--seed` | `seed` | Seed | `shakedown` |
+| Trials per kind of change | `--runs` (1 to 1000) | `runs` | Runs per change (1 to 200) | 20 |
+| Attribute read by `getByTestId` | `--test-id` | `testIdAttribute` | Test id attribute | `data-testid` |
+| Your own locators | `--selector`, `--selectors` | `locators` | Your own locators | none |
+| Leave out the suggested locators | `--no-generate` | `generate: false` | not available | suggestions on |
+| Use only some kinds of change | `--mutation` | `mutations` | not available | all nine |
+
+The [documentation](https://ragnar-lothbrok.github.io/selector-shakedown/docs/) has a page for the [command line](https://ragnar-lothbrok.github.io/selector-shakedown/docs/cli.html) and one for the [module and the JSON report](https://ragnar-lothbrok.github.io/selector-shakedown/docs/api.html).
+
 ## Locators it understands
 
 - CSS and XPath
@@ -152,6 +187,14 @@ A change type is left out of the count when the page has nothing for it to chang
 - **The web page removes scripts, frames and event handlers** from pasted HTML, so `:nth-child` positions can differ from the live page. It shows what it removed. The command line keeps them in place but does not run them.
 - **Snippets are starting points.** The Cypress ones use [Testing Library](https://testing-library.com/docs/cypress-testing-library/intro/) for roles, labels and text, and its matching rules differ a little from Playwright's.
 
+## What is real and what is a stand-in
+
+- **Locator matching is a stand-in for Playwright.** No browser is driven. The matching is this project's own code, checked against real Playwright by the comparison script below, on four small pages.
+- **The page changes are invented.** They imitate common kinds of change. They are not recorded from real releases.
+- **The sample pages are made up.** The shop, the lamp and the allotment club in `examples/` do not exist.
+- **The snippets are generated text.** They have not been run inside a real Playwright or Cypress project.
+- **CSS and XPath are real.** They run through the DOM's own `querySelectorAll` and `document.evaluate`.
+
 ## Related
 
 [Selector Forge](https://github.com/Intuned/selector-forge) is a browser extension that generates selectors. If you already have a tool like that, paste its output here to see how it holds up.
@@ -159,12 +202,41 @@ A change type is left out of the count when the page has nothing for it to chang
 ## Development
 
 ```bash
-npm test            # unit tests
+npm install         # also builds the command line tool
+npm test            # all unit tests
 npm run typecheck   # types in the engine, web page and tests
 npm run dev         # web page with live reload
 npm run build       # engine and command line tool, into dist/
-npm run build:web   # web page, into site/
+npm run build:web   # web page and documentation, into site/
 ```
+
+There is no linter. The type check is strict and CI runs it with the tests on Node 22 and 24.
+
+To compare the matching with real Playwright, which needs Google Chrome:
+
+```bash
+npm run build
+npm install --no-save playwright-core
+node scripts/compare-with-playwright.mjs
+```
+
+### Project layout
+
+| Path | What is there |
+| --- | --- |
+| `src/engine/` | The engine: locator parsing and matching, the page changes, scoring, the recommendation and the snippets |
+| `src/command.ts`, `src/cli.ts` | The command line tool and its thin entry file |
+| `web/` | The web page, built with Vite |
+| `docs/` | The documentation pages: plain HTML and CSS, no build step |
+| `examples/` | Three made-up sample pages |
+| `test/` | Unit tests, including one that keeps `docs/` in step with the code |
+| `scripts/` | The comparison against Playwright |
+
+The web page and the documentation are published together by the workflow in `.github/workflows/ci.yml` after the tests pass. The documentation ends up under `docs/` on the same site.
+
+## Contributing
+
+Changes are welcome. [CONTRIBUTING.md](CONTRIBUTING.md) covers setup, tests, conventions and how to propose a change.
 
 ## Licence
 

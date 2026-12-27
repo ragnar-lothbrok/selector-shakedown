@@ -1,0 +1,147 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self'; img-src 'self' data:">
+<title>Module and report format · Selector Shakedown</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%230b5f52'/%3E%3Cpath d='M9 9h6M9 9v6M23 23h-6M23 23v-6' stroke='white' stroke-width='3' stroke-linecap='round'/%3E%3Ccircle cx='16' cy='16' r='2.6' fill='%23ffb199'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="site">
+<strong>Selector Shakedown</strong>
+<nav aria-label="Documentation"><a href="index.html">Overview</a><a href="how-it-works.html">How it works</a><a href="cli.html">Command line</a><a href="api.html" aria-current="page">Module and report format</a><a href="../">Open the tool</a><a href="https://github.com/ragnar-lothbrok/selector-shakedown">Source</a></nav>
+</header>
+<main>
+<h1>Module and report format</h1>
+<p class="lead">The engine behind the web page and the command line tool, for use in your own scripts.</p>
+
+<h2>Install and run</h2>
+<pre><code>npm install github:ragnar-lothbrok/selector-shakedown jsdom</code></pre>
+<pre><code>import { JSDOM } from &#x27;jsdom&#x27;;
+import { shakedown, exportSnippets } from &#x27;selector-shakedown&#x27;;
+
+const html = `
+  &lt;main&gt;
+    &lt;h1&gt;Profile&lt;/h1&gt;
+    &lt;button class=&quot;cancel&quot;&gt;Cancel&lt;/button&gt;
+    &lt;button class=&quot;save&quot; id=&quot;save&quot;&gt;Save changes&lt;/button&gt;
+  &lt;/main&gt;`;
+
+const doc = new JSDOM(html).window.document;
+const target = doc.querySelector(&#x27;#save&#x27;);
+const report = shakedown(doc, target, { seed: &#x27;my-seed&#x27;, locators: [&#x27;button:nth-of-type(2)&#x27;] });
+
+for (const r of report.tested) {
+  console.log(`${r.survived}/${r.trials} survived, ${r.wrong} wrong: ${r.text}`);
+}
+if (report.recommendation) console.log(exportSnippets(report.recommendation).playwright);</code></pre>
+<p>The engine needs a standard <code>Document</code> and nothing else. In Node, jsdom provides one. In a browser, use <code>DOMParser</code>. The page you pass in is never changed; every trial works on a copy. Type declarations ship with the package.</p>
+
+<h2>Functions</h2>
+<div class="scroll"><table>
+<thead><tr><th>Export</th><th>What it does</th></tr></thead>
+<tbody>
+<tr><td><code>shakedown(doc, target, options?)</code></td><td>Runs the whole test and returns a <a href="#report">report</a>. Throws if the target is not inside the body of <code>doc</code>.</td></tr>
+<tr><td><code>shakedownSteps(doc, target, options?)</code></td><td>The same work as a generator. It yields progress from 0 to 1 after each trial and returns the report, so a page can stay responsive.</td></tr>
+<tr><td><code>replayTrial(doc, target, trial)</code></td><td>Rebuilds the changed page of one trial from its <code>mutation</code> and <code>seed</code>. Returns <code>{ doc, target, change }</code>.</td></tr>
+<tr><td><code>check(resolver, locator, target)</code></td><td>Runs one locator and returns the outcome, the number of matches and, when it is not the target, a description of the first match.</td></tr>
+<tr><td><code>parseLocator(text)</code></td><td>Reads CSS, XPath or a chain of Playwright calls into a locator object. Throws <code>LocatorSyntaxError</code> with a plain explanation.</td></tr>
+<tr><td><code>formatLocator(locator)</code></td><td>Writes a locator object back as text.</td></tr>
+<tr><td><code>generateCandidates(resolver, target)</code></td><td>Suggests locators for an element. They are not yet checked for uniqueness.</td></tr>
+<tr><td><code>new Resolver(doc, options?)</code></td><td>Runs locators against one state of a document. <code>find(locator)</code> returns every match in document order; <code>role(el)</code>, <code>name(el)</code> and <code>labels(el)</code> return what the matching is based on. Make a new one after the document changes.</td></tr>
+<tr><td><code>exportSnippets(recommendation, options?)</code></td><td>Returns <code>{ playwright, cypress, javascript }</code> as text.</td></tr>
+<tr><td><code>createRng(seed)</code></td><td>The seeded random source used by the changes.</td></tr>
+<tr><td><code>MUTATIONS</code></td><td>The list of changes. Each has <code>id</code>, <code>label</code>, <code>description</code> and <code>apply</code>.</td></tr>
+<tr><td><code>DEFAULT_RUNS</code>, <code>DEFAULT_SEED</code></td><td>20 and <code>"shakedown"</code>.</td></tr>
+</tbody></table></div>
+
+<h2>Options</h2>
+<div class="scroll"><table>
+<thead><tr><th>Option</th><th>Default</th><th>Meaning</th></tr></thead>
+<tbody>
+<tr><td><code>seed</code></td><td><code>"shakedown"</code></td><td>Text seed. The same page, target, seed and runs give the same report.</td></tr>
+<tr><td><code>runs</code></td><td><code>20</code></td><td>Trials per kind of change.</td></tr>
+<tr><td><code>locators</code></td><td><code>[]</code></td><td>Your own locators, as text.</td></tr>
+<tr><td><code>generate</code></td><td><code>true</code></td><td>Set to <code>false</code> to test only your locators.</td></tr>
+<tr><td><code>mutations</code></td><td>all</td><td>Ids of the kinds of change to use.</td></tr>
+<tr><td><code>testIdAttribute</code></td><td><code>"data-testid"</code></td><td>Attribute that <code>getByTestId</code> reads. Also accepted by <code>Resolver</code> and <code>exportSnippets</code>.</td></tr>
+</tbody></table></div>
+
+<h2 id="report">Report format</h2>
+<p>This is what <code>shakedown</code> returns and what <code>--json</code> prints.</p>
+<div class="scroll"><table>
+<thead><tr><th>Field</th><th>Meaning</th></tr></thead>
+<tbody>
+<tr><td><code>seed</code>, <code>runs</code></td><td>What the run used.</td></tr>
+<tr><td><code>target</code></td><td>A one-line description of the target element.</td></tr>
+<tr><td><code>mutations</code></td><td>One entry per kind of change: <code>id</code>, <code>label</code>, <code>description</code>, <code>trials</code> that ran and <code>skipped</code> ones where the page had nothing to change.</td></tr>
+<tr><td><code>tested</code></td><td>The locators that were tested, best first. See below.</td></tr>
+<tr><td><code>rejected</code></td><td>Locators that did not find the target alone on the original page. Same shape as <code>tested</code>, with zero trials.</td></tr>
+<tr><td><code>recommendation</code></td><td><code>null</code>, or <code>primary</code>, <code>fallbacks</code> and <code>chain</code>. <code>chain</code> holds the counts for trying them in order. From the module, <code>primary</code> and <code>fallbacks</code> are entries of <code>tested</code>; in the JSON output they are the locator text.</td></tr>
+<tr><td><code>trials</code></td><td>Every trial. Printed only with <code>--trials</code>.</td></tr>
+<tr><td><code>snippets</code></td><td>JSON output only, with <code>--snippets</code>: <code>playwright</code>, <code>cypress</code> and <code>javascript</code> as text.</td></tr>
+</tbody></table></div>
+
+<h3>An entry in tested or rejected</h3>
+<div class="scroll"><table>
+<thead><tr><th>Field</th><th>Meaning</th></tr></thead>
+<tbody>
+<tr><td><code>id</code></td><td>Short key such as <code>L3</code>, used in <code>hits</code>.</td></tr>
+<tr><td><code>text</code></td><td>The locator as text.</td></tr>
+<tr><td><code>locator</code></td><td>The parsed form: a list of <code>steps</code>.</td></tr>
+<tr><td><code>source</code></td><td><code>generated</code> or <code>custom</code> (one of yours).</td></tr>
+<tr><td><code>baseline</code></td><td>The result on the original page: <code>outcome</code> and <code>matches</code>, plus <code>found</code> when another element came first, or <code>error</code> when the locator is <code>invalid</code>.</td></tr>
+<tr><td><code>survived</code>, <code>missing</code>, <code>wrong</code>, <code>ambiguous</code></td><td>How many trials ended in each outcome.</td></tr>
+<tr><td><code>trials</code></td><td>How many trials this locator ran in.</td></tr>
+<tr><td><code>ambiguousFirstWrong</code></td><td>Of the ambiguous trials, how many had a first match that was not the target.</td></tr>
+<tr><td><code>score</code></td><td><code>(survived − wrong) / trials</code>, never below 0.</td></tr>
+<tr><td><code>byMutation</code></td><td>The same five counts for each kind of change, keyed by its id.</td></tr>
+</tbody></table></div>
+
+<h3>A trial</h3>
+<div class="scroll"><table>
+<thead><tr><th>Field</th><th>Meaning</th></tr></thead>
+<tbody>
+<tr><td><code>mutation</code></td><td>The id of the kind of change.</td></tr>
+<tr><td><code>seed</code></td><td>The seed of this one trial. Pass the trial to <code>replayTrial</code> to rebuild the page.</td></tr>
+<tr><td><code>change</code></td><td>What changed, in words.</td></tr>
+<tr><td><code>hits</code></td><td>For each tested locator id: <code>outcome</code>, <code>matches</code> and, when the first match was not the target, <code>found</code>.</td></tr>
+</tbody></table></div>
+
+<h3>Example</h3>
+<pre><code>{
+  &quot;seed&quot;: &quot;shakedown&quot;,
+  &quot;runs&quot;: 20,
+  &quot;target&quot;: &quot;&lt;button id=\&quot;add-to-cart\&quot; data-testid=\&quot;add-to-cart\&quot; class=\&quot;main-action css-7x3n5q\&quot;&gt;Add to cart&quot;,
+  &quot;mutations&quot;: [
+    { &quot;id&quot;: &quot;rehash-classes&quot;, &quot;label&quot;: &quot;Hashed classes change&quot;, &quot;description&quot;: &quot;…&quot;, &quot;trials&quot;: 20, &quot;skipped&quot;: 0 }
+  ],
+  &quot;tested&quot;: [
+    {
+      &quot;id&quot;: &quot;L2&quot;,
+      &quot;locator&quot;: { &quot;steps&quot;: [{ &quot;kind&quot;: &quot;role&quot;, &quot;role&quot;: &quot;button&quot;, &quot;name&quot;: &quot;Add to cart&quot; }] },
+      &quot;text&quot;: &quot;getByRole(&#x27;button&#x27;, { name: &#x27;Add to cart&#x27; })&quot;,
+      &quot;source&quot;: &quot;generated&quot;,
+      &quot;baseline&quot;: { &quot;outcome&quot;: &quot;survived&quot;, &quot;matches&quot;: 1 },
+      &quot;survived&quot;: 172, &quot;missing&quot;: 8, &quot;wrong&quot;: 0, &quot;ambiguous&quot;: 0, &quot;trials&quot;: 180,
+      &quot;ambiguousFirstWrong&quot;: 0,
+      &quot;score&quot;: 0.9555555555555556,
+      &quot;byMutation&quot;: {
+        &quot;edit-text&quot;: { &quot;survived&quot;: 12, &quot;missing&quot;: 8, &quot;wrong&quot;: 0, &quot;ambiguous&quot;: 0, &quot;trials&quot;: 20 }
+      }
+    }
+  ],
+  &quot;rejected&quot;: [],
+  &quot;recommendation&quot;: {
+    &quot;primary&quot;: &quot;getByRole(&#x27;button&#x27;, { name: &#x27;Add to cart&#x27; })&quot;,
+    &quot;fallbacks&quot;: [&quot;#add-to-cart&quot;],
+    &quot;chain&quot;: { &quot;survived&quot;: 180, &quot;missing&quot;: 0, &quot;wrong&quot;: 0, &quot;ambiguous&quot;: 0, &quot;trials&quot;: 180 }
+  }
+}</code></pre>
+<p>The example is shortened: <code>mutations</code>, <code>tested</code> and <code>byMutation</code> have more entries in real output.</p>
+</main>
+<footer>MIT licence. Survival rates describe synthetic page changes, not the odds on a real site.</footer>
+</body>
+</html>

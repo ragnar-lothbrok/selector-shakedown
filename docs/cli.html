@@ -1,0 +1,88 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self'; img-src 'self' data:">
+<title>Command line · Selector Shakedown</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%230b5f52'/%3E%3Cpath d='M9 9h6M9 9v6M23 23h-6M23 23v-6' stroke='white' stroke-width='3' stroke-linecap='round'/%3E%3Ccircle cx='16' cy='16' r='2.6' fill='%23ffb199'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="site">
+<strong>Selector Shakedown</strong>
+<nav aria-label="Documentation"><a href="index.html">Overview</a><a href="how-it-works.html">How it works</a><a href="cli.html" aria-current="page">Command line</a><a href="api.html">Module and report format</a><a href="../">Open the tool</a><a href="https://github.com/ragnar-lothbrok/selector-shakedown">Source</a></nav>
+</header>
+<main>
+<h1>Command line</h1>
+<p class="lead">An HTML file and some locators in, a table or JSON out. It needs Node 22.13 or later.</p>
+
+<h2>Install</h2>
+<p>The package is not on npm. Clone the repository and install; the install step also builds the tool.</p>
+<pre><code>git clone https://github.com/ragnar-lothbrok/selector-shakedown.git
+cd selector-shakedown
+npm install
+node dist/cli.js --help</code></pre>
+<p>Or add it to another project straight from GitHub. That gives you the <code>selector-shakedown</code> command through <code>npx</code>.</p>
+<pre><code>npm install github:ragnar-lothbrok/selector-shakedown
+npx selector-shakedown page.html --target &quot;#save&quot;</code></pre>
+
+<h2>Usage</h2>
+<pre><code>selector-shakedown &lt;page.html&gt; --target &lt;locator&gt; [options]
+selector-shakedown &lt;page.html&gt; --selector &lt;locator&gt; [--selector &lt;locator&gt;] [options]</code></pre>
+<p>The target is the element you mean. It must match exactly one element on the original page. Without <code>--target</code>, the target is whatever the first <code>--selector</code> finds. Use <code>-</code> in place of the file to read the page from standard input. Put quotes around every locator.</p>
+
+<h2>Options</h2>
+<div class="scroll"><table>
+<thead><tr><th>Option</th><th>What it does</th></tr></thead>
+<tbody>
+<tr><td><code>-t</code>, <code>--target</code> <i>locator</i></td><td>Locator that finds the target on the original page.</td></tr>
+<tr><td><code>-s</code>, <code>--selector</code> <i>locator</i></td><td>A locator of yours to test. Repeat it for more.</td></tr>
+<tr><td><code>-f</code>, <code>--selectors</code> <i>file</i></td><td>A file with one locator per line. Lines that start with <code>#</code> are comments.</td></tr>
+<tr><td><code>--no-generate</code></td><td>Test only your locators. Without it, suggested locators are tested too.</td></tr>
+<tr><td><code>--runs</code> <i>n</i></td><td>Trials per kind of change, from 1 to 1000. Default 20.</td></tr>
+<tr><td><code>--seed</code> <i>text</i></td><td>Seed for the random choices. Default <code>shakedown</code>.</td></tr>
+<tr><td><code>--mutation</code> <i>id</i></td><td>Use only this kind of change. Repeat it for more. The ids are listed under <a href="how-it-works.html">How it works</a>.</td></tr>
+<tr><td><code>--test-id</code> <i>attribute</i></td><td>Attribute that <code>getByTestId</code> reads. Default <code>data-testid</code>.</td></tr>
+<tr><td><code>--json</code></td><td>Print JSON in place of the table. The format is described under <a href="api.html#report">Report format</a>.</td></tr>
+<tr><td><code>--trials</code></td><td>Include every single trial in the JSON.</td></tr>
+<tr><td><code>--snippets</code></td><td>Also print Playwright, Cypress and plain JavaScript snippets for the recommendation.</td></tr>
+<tr><td><code>--min-survival</code> <i>0-100</i></td><td>Exit with 1 if one of your locators survives less often than this percentage.</td></tr>
+<tr><td><code>--fail-on-wrong</code></td><td>Exit with 1 if one of your locators ever finds a wrong element.</td></tr>
+<tr><td><code>-h</code>, <code>--help</code></td><td>Show the help text.</td></tr>
+</tbody></table></div>
+<p>The two checks, <code>--min-survival</code> and <code>--fail-on-wrong</code>, look only at locators you passed in, so they need at least one <code>--selector</code>. One of your locators that does not find the target alone on the original page also fails the check.</p>
+
+<h2>Exit codes</h2>
+<div class="scroll"><table>
+<thead><tr><th>Code</th><th>Meaning</th></tr></thead>
+<tbody>
+<tr><td><code>0</code></td><td>Done. Any checks you asked for passed.</td></tr>
+<tr><td><code>1</code></td><td>A check you asked for failed. The failing locators are named on standard error.</td></tr>
+<tr><td><code>2</code></td><td>Bad input: a missing file, an unknown option, or a target that matches no element or several.</td></tr>
+</tbody></table></div>
+
+<h2>Examples</h2>
+<h3>See what the tool suggests for an element</h3>
+<pre><code>node dist/cli.js examples/product-page.html --target &#x27;#add-to-cart&#x27; --snippets</code></pre>
+<pre><code>    SURVIVED  WRONG  AMBIGUOUS  NOTHING  LOCATOR
+172/180  96%      0          0        8  getByRole(&#x27;button&#x27;, { name: &#x27;Add to cart&#x27; })
+172/180  96%      0          0        8  getByText(&#x27;Add to cart&#x27;)
+172/180  96%      0          0        8  #add-to-cart
+...
+Primary   getByRole(&#x27;button&#x27;, { name: &#x27;Add to cart&#x27; })
+Fallback  #add-to-cart
+Together  180/180 survived, 0 wrong element</code></pre>
+<h3>Test one locator of your own</h3>
+<pre><code>node dist/cli.js examples/shop-listing.html -s &#x27;li:nth-child(2) button&#x27; --no-generate</code></pre>
+<h3>Fail a build when a locator is risky</h3>
+<pre><code>node dist/cli.js page.html \
+  --selector &quot;getByRole(&#x27;button&#x27;, { name: &#x27;Save&#x27; })&quot; \
+  --selector &quot;.toolbar &gt; button:nth-child(2)&quot; \
+  --min-survival 80 --fail-on-wrong</code></pre>
+<h3>Keep locators in a file and get JSON</h3>
+<pre><code>node dist/cli.js page.html --target &quot;#save&quot; --selectors locators.txt --json</code></pre>
+</main>
+<footer>MIT licence. Survival rates describe synthetic page changes, not the odds on a real site.</footer>
+</body>
+</html>

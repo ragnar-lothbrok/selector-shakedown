@@ -6,8 +6,16 @@ export function page(html: string): Document {
   return new JSDOM(html).window.document;
 }
 
+const files = new Map<string, string>();
+
+/** A fresh copy of a sample page. The file is read once. */
 export function example(name: string): Document {
-  return page(readFileSync(new URL(`../examples/${name}.html`, import.meta.url), 'utf8'));
+  let html = files.get(name);
+  if (html === undefined) {
+    html = readFileSync(new URL(`../examples/${name}.html`, import.meta.url), 'utf8');
+    files.set(name, html);
+  }
+  return page(html);
 }
 
 export function one(doc: Document, css: string): Element {
