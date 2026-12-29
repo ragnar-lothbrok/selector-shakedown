@@ -40,6 +40,243 @@ It never fails loudly. In 34 of 180 changed pages it adds a different product to
 - Makes a link that carries a whole test (page, target, settings) to someone else.
 - Prints a table or JSON.
 
+## Architecture and design
+
+### Architecture
+
+There is no server and no database. The same engine runs in two places: inside a browser tab, and inside Node on your own machine. GitHub Pages only hands out the static files of the web page.
+
+```mermaid
+flowchart TB
+  subgraph tab["Your browser tab: nothing leaves it"]
+    page["Web page"]
+    frames["Preview frames, sandboxed, no scripts"]
+    engineWeb["Engine"]
+    page -->|"cleaned copy of your HTML"| frames
+    frames -->|"which element you clicked"| page
+    page -->|"page, target, locators, rules"| engineWeb
+    engineWeb -->|"report"| page
+  end
+
+  subgraph local["Your machine or build server"]
+    files["Your files: HTML, locators, rules, config"]
+    cli["Command line tool"]
+    script["Your own script"]
+    jsdom["jsdom"]
+    engineNode["Engine"]
+    files -->|"read only"| cli
+    cli -->|"HTML text"| jsdom
+    jsdom -->|"Document"| cli
+    cli -->|"page, target, locators, rules"| engineNode
+    script -->|"Document and options"| engineNode
+    engineNode -->|"report"| cli
+    engineNode -->|"report"| script
+    cli -->|"table or JSON, exit code"| out["Terminal or build log"]
+  end
+
+  repo["Repository"] -->|"push to main"| actions["GitHub Actions: type check, tests, build"]
+  actions -->|"static files in site/"| pages["GitHub Pages"]
+  pages -->|"web page and docs, download only"| page
+```
+
+- **Web page** (`web/`): the screen. Loads a page you paste, open or drop, lets you click the target, shows the results and the changed pages, and makes a link to a test when you ask for one.
+- **Preview frames** (`web/frame.ts`): two sandboxed frames that show a cleaned copy of your HTML. Scripts cannot run in them and they load nothing from the network.
+- **Engine** (`src/engine/`): everything that matters. Reads locators, matches them, changes copies of the page, counts outcomes, picks a recommendation and writes snippets. It needs a standard `Document` and nothing else.
+- **Command line tool** (`src/command.ts`, entry `src/cli.ts`): reads your files, parses the HTML with jsdom, calls the engine and prints a table or JSON. It writes no files.
+- **jsdom** (a dependency): gives Node a `Document`. It runs no scripts and loads no resources from the page.
+- **Your own script**: any code that imports the engine as a module.
+- **Documentation** (`docs/`): hand-written HTML and CSS, copied next to the built web page.
+- **GitHub Actions** (`.github/workflows/ci.yml`): runs the type check and the tests on Node 22 and 24, builds `site/` and publishes it.
+- **GitHub Pages** (outside the project): serves the static files. The web page sends nothing back to it: its content policy lets it load its own files and allows no other connection.
+- **Playwright comparison** (`scripts/compare-with-playwright.mjs`): a development check that runs the same lookups in real Chrome. It is not part of the tool.
+
+### Main flows
+
+**Click an element in the browser, get a result**
+
+```mermaid
+sequenceDiagram
+  actor User
+  participant Page as Web page
+  participant Frame as Preview frame
+  participant Engine
+  User->>Page: paste HTML, open a file, or pick a sample
+  Page->>Page: clean the HTML and parse it
+  Page->>Frame: show a copy of the page
+  User->>Frame: click an element
+  Frame->>Page: position of the clicked element
+  Page->>Engine: page, target, own locators, own rules, seed, runs
+  Engine->>Engine: suggest locators, keep those that find the target alone
+  loop each kind of change, each run
+    Engine->>Engine: copy the page and find the target in the copy
+    Engine->>Engine: change the copy from the trial seed
+    Engine->>Engine: run every locator, record the outcome
+  end
+  Engine-->>Page: report with recommendation
+  Page-->>User: results, snippets, failures
+  User->>Page: See page, on one failure
+  Page->>Engine: replay that trial from its seed
+  Engine-->>Page: the same changed copy
+  Page->>Frame: show it with the target and the wrong match outlined
+```
+
+**Check a whole suite in a build**
+
+```mermaid
+sequenceDiagram
+  participant Build as Build step
+  participant CLI as Command line tool
+  participant Files as Your files
+  participant Engine
+  Build->>CLI: selector-shakedown --config file.json
+  CLI->>Files: read the config file and the rules
+  CLI->>CLI: refuse unknown fields and bad values, exit 2
+  loop each target in the file
+    CLI->>Files: read the HTML page
+    CLI->>CLI: parse with jsdom, find the target, must be one element
+    CLI->>Engine: page, target, your locators, rules, seed, runs
+    Engine-->>CLI: report
+    CLI->>CLI: compare your locators with minSurvival and failOnWrong
+  end
+  CLI-->>Build: one report per target, one summary
+  CLI-->>Build: exit 0 if all passed, 1 if any check failed
+```
+
+Nothing is printed until every target has run, so bad input never leaves half a report.
+
+### Data model
+
+There is no database. These are the structures the engine works with; the report is what `shakedown` returns and what `--json` prints.
+
+```mermaid
+classDiagram
+  class Report {
+    string seed
+    number runs
+    string target
+    list mutations
+  }
+  class MutationSummary {
+    string id
+    string label
+    string description
+    number trials
+    number skipped
+  }
+  class LocatorReport {
+    string id
+    string text
+    string source
+    Hit baseline
+    number ambiguousFirstWrong
+    number score
+    map byMutation
+  }
+  class Tally {
+    number survived
+    number missing
+    number wrong
+    number ambiguous
+    number trials
+  }
+  class Locator {
+    list steps
+  }
+  class Step {
+    string kind
+  }
+  class Hit {
+    string outcome
+    number matches
+    string found
+  }
+  class Trial {
+    string mutation
+    string seed
+    string change
+    map hits
+  }
+  class Recommendation {
+    LocatorReport primary
+    list fallbacks
+    Tally chain
+  }
+  class Snippets {
+    string playwright
+    string cypress
+    string javascript
+  }
+  class Mutation {
+    string id
+    string label
+    string description
+    apply(context) string
+  }
+  class SharedTest {
+    string sample
+    string html
+    list target
+    string seed
+    number runs
+    string testId
+    string locators
+    string rules
+  }
+  Report "1" *-- "many" MutationSummary : mutations
+  Report "1" *-- "many" LocatorReport : tested and rejected
+  Report "1" *-- "many" Trial : trials
+  Report "1" o-- "0..1" Recommendation : recommendation
+  Tally <|-- LocatorReport
+  LocatorReport "1" *-- "1" Locator : locator
+  Locator "1" *-- "many" Step : steps
+  LocatorReport "1" *-- "1" Hit : baseline
+  LocatorReport "1" *-- "many" Tally : byMutation, one per kind of change
+  Trial "1" *-- "many" Hit : hits, one per tested locator
+  Trial "many" --> "1" Mutation : mutation id
+  Recommendation "1" --> "1..3" LocatorReport : primary and fallbacks
+  Recommendation "1" *-- "1" Tally : chain
+  Recommendation ..> Snippets : exportSnippets
+```
+
+- A `Step` has one of eight kinds: `css`, `xpath`, `role`, `label`, `text`, `testid`, `filter`, `nth`. Each step searches inside the results of the one before.
+- A `Hit` outcome is `survived`, `missing`, `wrong` or `ambiguous`. A baseline can also be `invalid`, with an `error`, when the locator cannot be read.
+- A `Mutation` is one kind of change. Nine are built in; `parseRules` turns your JSON rules into more of them.
+- `SharedTest` is what a link to a test carries. It belongs to the web page (`web/share.ts`), not to the engine.
+
+**Where state is kept**
+
+| Place | What is there | For how long |
+| --- | --- | --- |
+| Memory | The page, the target, the report | Until the tab is closed or the command ends |
+| The link, after `#` | A `SharedTest`, compressed, only when you press "Copy link to this test" | As long as you keep the link. It is taken out of the address bar when opened |
+| Your files | Pages, locators, rules and config, read by the command line tool | Yours. The tool never writes to them |
+| Browser storage, cookies | Nothing | |
+
+**Formats read and written**
+
+| Format | Read or written | Where it is described |
+| --- | --- | --- |
+| HTML page | Read: a file, standard input, a paste, an opened or dropped file (web page limit 2 MB) | |
+| Locator file | Read: plain text, one locator per line, `#` starts a comment | `--selectors` in the command line docs |
+| Rules file | Read: JSON, a list of rules or `{ "rules": [...] }` | `examples/rules.json`, "Your own change rules" in the docs |
+| Config file | Read: JSON with `targets` and shared settings | `examples/shakedown.config.json`, "Several targets from a config file" in the docs |
+| Report | Written to standard output: a text table, or JSON with `--json` | "Report format" in the docs |
+| Snippets | Written to standard output or shown on the page: Playwright, Cypress, plain JavaScript | |
+| Link to a test | Written to the clipboard: the page address, `#s=`, then compressed JSON in URL-safe base64 | `web/share.ts` |
+
+### Design decisions
+
+- **One engine on a standard `Document`.** The web page, the command line tool and your scripts share the same code, so they give the same numbers.
+- **The target is tracked without marking it.** In each copy the target is found by its position before anything changes, then held as an object. Nothing is added to the page that a locator could match.
+- **Every trial has its own seed.** It is the run seed, the kind of change and the run number joined together, so any single trial can be rebuilt exactly, which is what "See page" does.
+- **"Wrong element" is counted apart from "nothing".** The score is survived minus wrong, over trials, and a locator that lands on a wrong element in more than 5% of trials is never recommended.
+- **Fallbacks only where they help.** At most two are added, and only when they rescue trials the primary loses.
+- **Matching is the tool's own code, not a browser.** That keeps it fast and lets it run anywhere. A script compares it with real Playwright in Chrome to keep it honest.
+- **Pasted HTML is treated as untrusted.** It is cleaned, shown only in sandboxed frames without scripts, and the page's content policy allows no connection beyond loading its own files.
+- **Nothing is stored.** No storage, no cookies, no server. A link is made only on request and holds the page in the part browsers do not send.
+- **Rules and config are data, not code.** Both are JSON, unknown fields are refused, and rules are limited to seven fixed actions that cannot run anything.
+- **Documentation is plain HTML with a test.** There is no build step for `docs/`, and a test fails when the code gains an option, export or field the pages do not mention.
+
 ## Requirements
 
 - Node 22.13 or later and npm, for the command line tool, the module and development.
