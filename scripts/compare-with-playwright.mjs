@@ -3,13 +3,14 @@
  *
  *   npm run compare
  *
+ * Add part of a page name to run only that page.
  * Needs Google Chrome. Every changed page is loaded in the browser, and both
  * sides must return the same elements for every locator.
  */
 import { readFileSync } from 'node:fs';
 import { JSDOM } from 'jsdom';
 import { chromium } from 'playwright-core';
-import { Resolver, replayTrial, shakedown } from '../dist/engine/index.js';
+import { Resolver, frameDocument, openPage, pageHtml, replayTrial, shakedown } from '../dist/engine/index.js';
 
 const example = (name) => readFileSync(new URL(`../examples/${name}.html`, import.meta.url), 'utf8');
 
@@ -100,28 +101,141 @@ const PAGES = [
       getByText('Hidden save')
       getByText(/^t(wo|hree)$/)`,
   },
+  {
+    name: 'help-desk',
+    html: example('help-desk'),
+    targets: ['ticket-card >> [data-testid="reply"]', 'iframe >>> button', 'iframe >>> input'],
+    locators: `getByRole('button')
+      getByRole('button', { name: 'Reply' })
+      getByRole('heading', { name: 'Gate' })
+      getByRole('article')
+      getByRole('region').getByRole('button')
+      getByRole('article').filter({ hasText: 'Reply' })
+      getByText('Reply')
+      getByText('Water')
+      getByText('Gate key lost', { exact: true })
+      getByText('Ticket')
+      getByTestId('reply').nth(1)
+      getByTestId('reply').first()
+      locator('ticket-card').last().getByTestId('reply')
+      locator('ticket-card').getByRole('button', { name: 'Close' })
+      ticket-card button
+      ticket-card > article
+      section > ticket-card > article > div > button
+      ticket-card:nth-child(2) button:first-child
+      .card > .actions > button + button
+      h2 ~ .actions button, h1
+      article:last-child
+      ticket-card p
+      section button:not([data-testid])
+      //button
+      //article
+      frameLocator('iframe').getByRole('button')
+      frameLocator('iframe').getByLabel('Card')
+      frameLocator('iframe').locator('p > input')
+      frameLocator('[name="fee"]').getByText('Pay')
+      frameLocator('iframe').locator('//form//button[1]')
+      frameLocator('iframe').getByRole('form')
+      locator('main').frameLocator('iframe').getByRole('textbox', { name: 'name' })
+      locator('iframe').contentFrame().getByRole('button', { name: 'Cancel' })
+      getByLabel('Card number')`,
+  },
+  {
+    name: 'nested shadow roots and iframes',
+    html: `<!doctype html><html><head><title>Nested</title></head><body>
+      <x-tabs aria-label="Tabs"><template shadowrootmode="open"><nav aria-labelledby="t"><b id="t">Inner name</b><x-tab><template shadowrootmode="open"><a href="#"><slot></slot></a><footer>Tab foot</footer></template><slot name="first"></slot></x-tab></nav>
+        <label for="q">Find it</label><input id="q"><input aria-labelledby="t"><header>Shadow head</header></template><span slot="first">First <em>tab</em></span><button>Not slotted</button></x-tabs>
+      <b id="t">Outer name</b><input aria-labelledby="t" id="q"><label for="q">Outer field</label>
+      <button><x-icon><template shadowrootmode="open"><span>Save</span> <slot>plain</slot></template></x-icon></button>
+      <button><x-icon><template shadowrootmode="open"><span>Save</span> <slot>plain</slot></template>draft</x-icon></button>
+      <div hidden><x-icon><template shadowrootmode="open"><button>Hidden</button></template></x-icon></div>
+      <main><x-box><template shadowrootmode="open"><header>Inside main</header><ul><li>One</li><li>Two</li></ul><iframe srcdoc="<h1>Deep</h1><x-d><template shadowrootmode=open><button>Deep button</button></template></x-d>"></iframe></template></x-box></main>
+      <iframe srcdoc="<p>second</p><iframe srcdoc='<i>third</i>'></iframe>"></iframe></body></html>`,
+    targets: ['x-tabs >> input', 'x-box >> li', 'x-box >> iframe >>> h1'],
+    locators: `getByRole('navigation')
+      getByRole('navigation', { name: 'Inner name' })
+      getByRole('link', { name: 'First tab' })
+      getByRole('button')
+      getByRole('button', { name: 'Save plain', exact: true })
+      getByRole('button', { name: 'Save draft', exact: true })
+      getByRole('button', { name: 'Hidden' })
+      getByRole('textbox', { name: 'Find it' })
+      getByRole('textbox', { name: 'Inner name' })
+      getByRole('textbox', { name: 'Outer name' })
+      getByLabel('Find it')
+      getByLabel('name')
+      getByLabel('Outer field')
+      getByLabel('name').nth(1)
+      locator('#t').first()
+      locator('body, x-tabs').getByRole('textbox')
+      locator('x-tabs, main').locator('header, li')
+      getByRole('contentinfo')
+      getByRole('banner')
+      getByRole('listitem')
+      getByText('Not slotted')
+      getByText('First')
+      getByText('Save')
+      getByText('Inside')
+      main li + li
+      main > x-box > ul > li:nth-child(2)
+      x-box li:last-child
+      #t
+      x-tabs #q
+      body span
+      locator('x-box').frameLocator('iframe').getByRole('button')
+      locator('x-box').frameLocator('iframe').locator('x-d button')
+      locator('body > iframe').contentFrame().frameLocator('iframe').getByText('third')`,
+  },
 ];
 
+/** "a >> b" looks for b in the shadow root of a, "a >>> b" in the document of the iframe a. */
+function pick(doc, path) {
+  let root = doc;
+  for (const [, css, link] of path.matchAll(/(.+?)\s*(?:(>>>?)\s|$)/g)) {
+    const el = root.querySelector(css);
+    root = link === '>>' ? el.shadowRoot : link === '>>>' ? frameDocument(el) : el;
+  }
+  return root;
+}
+const parse = (html) => new JSDOM(html).window.document;
+
+/** Numbers every element, also inside shadow roots and iframes, so that both sides can name what they found. */
+function number(doc, next = { n: 0 }) {
+  const roots = [doc];
+  for (const root of roots) {
+    root.querySelectorAll('*').forEach((el) => {
+      el.setAttribute('data-n', String(next.n++));
+      if (el.shadowRoot) roots.push(el.shadowRoot);
+      const inner = frameDocument(el);
+      if (inner) number(inner, next);
+    });
+  }
+}
+
 const browser = await chromium.launch({ channel: 'chrome' });
-const page = await browser.newPage();
 let compared = 0;
 const differences = new Map();
 
-for (const { name, html, targets, locators } of PAGES) {
+async function comparePage({ name, html, targets, locators }) {
+  const page = await browser.newPage();
   for (const css of targets) {
-    const doc = new JSDOM(html).window.document;
-    const target = doc.querySelector(css);
+    const doc = openPage(parse(html), parse);
+    const target = pick(doc, css);
     const report = shakedown(doc, target, { runs: 6, locators: locators.split('\n').map((line) => line.trim()) });
     for (const trial of report.trials) {
       const copy = replayTrial(doc, target, trial);
-      copy.doc.querySelectorAll('*').forEach((el, i) => el.setAttribute('data-n', String(i)));
+      number(copy.doc);
       const resolver = new Resolver(copy.doc);
-      await page.setContent(`<!doctype html>${copy.doc.documentElement.outerHTML}`);
+      await page.setContent(pageHtml(copy.doc));
       for (const { text, locator } of [...report.tested, ...report.rejected]) {
-        const ours = resolver.find(locator).map((el) => el.getAttribute('data-n')).join();
-        const call = /^(getBy|locator\()/.test(text) ? text : `locator(${JSON.stringify(text.startsWith('/') ? `xpath=${text}` : `css=${text}`)})`;
-        const theirs = await new Function('page', `return page.${call}`)(page)
-          .evaluateAll((els) => els.map((el) => el.getAttribute('data-n')).join());
+        const { found, frames } = resolver.resolve(locator);
+        const ours = frames ? 'several iframes' : found.map((el) => el.getAttribute('data-n')).join();
+        const call = /^(getBy|locator\(|frameLocator\()/.test(text) ? text : `locator(${JSON.stringify(text.startsWith('/') ? `xpath=${text}` : `css=${text}`)})`;
+        const theirLocator = new Function('page', `return page.${call}`)(page);
+        // count() first: evaluateAll would wait for an iframe that a change has made unreachable.
+        const theirs = await theirLocator.count().then((n) => (n ? theirLocator : null))
+          .then((some) => some?.evaluateAll((els) => els.map((el) => el.getAttribute('data-n')).join()) ?? '')
+          .catch((error) => (/strict mode violation/.test(error.message) ? 'several iframes' : Promise.reject(error)));
         compared++;
         if (ours !== theirs) {
           const key = `${name}: ${text}`;
@@ -133,6 +247,9 @@ for (const { name, html, targets, locators } of PAGES) {
     }
   }
 }
+
+const wanted = process.argv[2] ?? '';
+await Promise.all(PAGES.filter(({ name }) => name.includes(wanted)).map(comparePage));
 
 const different = [...differences.values()].reduce((sum, d) => sum + d.times, 0);
 console.log(`Chrome ${browser.version()}: ${compared} comparisons, ${different} different`);

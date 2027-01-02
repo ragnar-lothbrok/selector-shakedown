@@ -5,6 +5,7 @@ import { MUTATIONS, combineMutations, type Mutation } from './mutations.js';
 import { recommend, type Recommendation } from './recommend.js';
 import { Resolver } from './resolve.js';
 import { createRng } from './rng.js';
+import { cloneAcross, containsAcross, frameOf, isShadowRoot } from './tree.js';
 
 /**
  * survived   exactly one match, and it is the target
@@ -56,6 +57,10 @@ export interface Report {
   seed: string;
   runs: number;
   target: string;
+  /** How many iframes the target is inside. */
+  targetFrames: number;
+  /** Whether the target, or an iframe around it, is in a shadow root. */
+  targetInShadow: boolean;
   mutations: Array<{ id: string; label: string; description: string; trials: number; skipped: number }>;
   /** Tested locators, best first. */
   tested: LocatorReport[];
@@ -89,7 +94,9 @@ export const DEFAULT_SEED = 'shakedown';
 const emptyTally = (): Tally => ({ survived: 0, missing: 0, wrong: 0, ambiguous: 0, trials: 0 });
 
 export function check(resolver: Resolver, locator: Locator, target: Element): Hit {
-  const found = resolver.find(locator);
+  const { found, frames } = resolver.resolve(locator);
+  // Playwright refuses to choose between iframes, whatever is inside them.
+  if (frames > 1) return { outcome: 'ambiguous', matches: frames, found: `${frames} iframes` };
   const first = found[0];
   if (!first) return { outcome: 'missing', matches: 0 };
   const note = first === target ? {} : { found: describeElement(first) };
@@ -108,7 +115,7 @@ interface Copy {
  * is added to the page that a locator could see.
  */
 function copyPage(doc: Document, path: readonly number[]): Copy {
-  const copy = doc.cloneNode(true) as Document;
+  const copy = cloneAcross(doc);
   const target = elementAt(copy, path);
   if (!target) throw new Error('The target could not be found in a copy of the page');
   return { doc: copy, target };
@@ -139,7 +146,7 @@ export function replayTrial(
 
 /** Yields progress from 0 to 1 and returns the report. */
 export function* shakedownSteps(doc: Document, target: Element, options: ShakedownOptions = {}): Generator<number, Report> {
-  if (target.ownerDocument !== doc || !doc.contains(target)) throw new Error('The target is not in this document');
+  if (!containsAcross(doc, target)) throw new Error('The target is not in this document');
   if (['html', 'body', 'head'].includes(tagOf(target))) throw new Error('Pick an element inside the page body');
   const seed = options.seed ?? DEFAULT_SEED;
   const runs = options.runs ?? DEFAULT_RUNS;
@@ -187,7 +194,13 @@ export function* shakedownSteps(doc: Document, target: Element, options: Shakedo
     report.score = report.trials ? Math.max(0, (report.survived - report.wrong) / report.trials) : 0;
   }
   const recommendation = recommend(tested, trials);
-  return { seed, runs, target: describeElement(target), mutations: summary, tested, rejected, recommendation, trials };
+  let targetFrames = -1;
+  let targetInShadow = false;
+  for (let at: Element | null = target; at; at = frameOf(at.ownerDocument)) {
+    targetFrames++;
+    targetInShadow ||= isShadowRoot(at.getRootNode());
+  }
+  return { seed, runs, target: describeElement(target), targetFrames, targetInShadow, mutations: summary, tested, rejected, recommendation, trials };
 }
 
 function baselineReports(resolver: Resolver, target: Element, options: ShakedownOptions): LocatorReport[] {

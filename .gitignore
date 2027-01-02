@@ -4,3 +4,5 @@ site/
 .test-build-*/
 .DS_Store
 *.log
+test/cypress/e2e/
+test/cypress/pages/

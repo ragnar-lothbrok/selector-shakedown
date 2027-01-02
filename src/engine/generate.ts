@@ -1,11 +1,29 @@
 import {
-  chainOf, childElements, classesOf, cssIdent, cssString, normalise, parentOf, tagOf, textNodesIn, xpathString,
+  chainOf as wholeChain, childElements, classesOf, cssIdent, cssString, normalise, tagOf, textNodesIn, xpathString,
 } from './dom.js';
 import { formatLocator, parseLocator, type Locator, type Step } from './locator.js';
 import type { Resolver } from './resolve.js';
+import { containerOf, frameOf, isShadowRoot } from './tree.js';
+
+/** The ancestors of an element inside its own document. */
+const chainOf = (el: Element) => wholeChain(el).filter((one) => one.ownerDocument === el.ownerDocument);
 
 /** Suggests locators for an element. They are not yet checked for uniqueness. */
 export function generateCandidates(resolver: Resolver, target: Element): Locator[] {
+  const frame = frameOf(target.ownerDocument);
+  if (!frame || target.ownerDocument === resolver.doc) return candidatesInside(resolver, target);
+  // First into the iframe, then the same suggestions as for any page.
+  const inside = candidatesInside(resolver.within(target.ownerDocument), target);
+  const ways = generateCandidates(resolver, frame)
+    .filter(({ steps }) => ['css', 'testid'].includes(steps.at(-1)?.kind ?? ''))
+    .filter((way) => resolver.find(way).length === 1);
+  const into = (way: Locator, { steps }: Locator): Locator => ({ steps: [...way.steps, { kind: 'frame' }, ...steps] });
+  const [best, ...others] = ways;
+  if (!best || !inside[0]) return [];
+  return [...inside.map((one) => into(best, one)), ...others.map((way) => into(way, inside[0] as Locator))];
+}
+
+function candidatesInside(resolver: Resolver, target: Element): Locator[] {
   const out = new Map<string, Locator>();
   const add = (...steps: Step[]) => {
     const locator = { steps };
@@ -49,7 +67,7 @@ export function generateCandidates(resolver: Resolver, target: Element): Locator
   if (roleStep && !isUnique(roleStep)) {
     const item = chainOf(target).slice(1).find((el) => ['listitem', 'row', 'article'].includes(resolver.role(el) ?? ''));
     if (item) {
-      const heading = item.querySelector('h1, h2, h3, h4, h5, h6, th');
+      const heading = resolver.query('h1, h2, h3, h4, h5, h6, th', item)[0];
       const label = normalise(heading?.textContent) || normalise(textNodesIn(item).find((n) => !target.contains(n))?.nodeValue);
       const itemRole = resolver.role(item) as string;
       if (label) add({ kind: 'role', role: itemRole }, { kind: 'filter', hasText: label }, roleStep);
@@ -61,7 +79,7 @@ export function generateCandidates(resolver: Resolver, target: Element): Locator
   const css = (value: string) => add({ kind: 'css', value });
   const id = target.getAttribute('id');
   if (id) css(`#${cssIdent(id)}`);
-  for (const attr of ['name', 'aria-label', 'placeholder', 'title', 'href', 'alt']) {
+  for (const attr of ['name', 'aria-label', 'placeholder', 'title', 'href', 'alt', ...(tag === 'iframe' ? ['src'] : [])]) {
     const value = target.getAttribute(attr);
     if (value && value.length <= 80) css(`${tag}[${attr}=${cssString(value)}]`);
   }
@@ -74,9 +92,28 @@ export function generateCandidates(resolver: Resolver, target: Element): Locator
     const base = anchorId ? `#${cssIdent(anchorId)}` : `[${testAttr}=${cssString(anchor.getAttribute(testAttr) ?? '')}]`;
     css(`${base} ${classes[0] ? `.${cssIdent(classes[0])}` : tag}`);
   }
+  // In a web component: start from the component, by its own names or by the text that it was given.
+  const root = target.getRootNode();
+  if (isShadowRoot(root)) {
+    const { host } = root;
+    const own = testId ? `[${testAttr}=${cssString(testId)}]` : classes[0] ? `.${cssIdent(classes[0])}` : tag;
+    const hostId = host.getAttribute('id');
+    const hostTestId = host.getAttribute(testAttr);
+    if (hostId && host !== anchor) css(`#${cssIdent(hostId)} ${own}`);
+    if (hostTestId) css(`[${testAttr}=${cssString(hostTestId)}] ${own}`);
+    for (const one of classesOf(host).slice(0, 2)) css(`.${cssIdent(one)} ${own}`);
+    const given = normalise(textNodesIn(host).find((node) => node.getRootNode() !== root)?.nodeValue);
+    const ways: Step[] = [...(roleStep ? [roleStep] : []), testId ? { kind: 'testid', id: testId } : { kind: 'css', value: own }];
+    if (given && given.length <= 80) {
+      for (const inner of ways) add({ kind: 'css', value: cssIdent(tagOf(host)) }, { kind: 'filter', hasText: given }, inner);
+    }
+  }
+  if (tag === 'iframe') css('iframe');
   css(positionalCss(target));
 
-  const xpath = (value: string) => add({ kind: 'xpath', value });
+  // XPath cannot see into a shadow root.
+  const inShadow = isShadowRoot(target.getRootNode());
+  const xpath = (value: string) => void (inShadow || add({ kind: 'xpath', value }));
   if (text && text.length <= 80) xpath(`//${xpathTag(target)}[normalize-space()=${xpathString(text)}]`);
   if (id) xpath(`//*[@id=${xpathString(id)}]`);
   xpath(positionalXpath(target));
@@ -100,7 +137,7 @@ function xpathTag(el: Element): string {
 /** The kind of path browser developer tools copy. */
 function positionalCss(target: Element): string {
   const parts = chainOf(target).map((el) => {
-    const siblings = childElements(parentOf(el) as Element);
+    const siblings = childElements(containerOf(el) as Element);
     return siblings.length > 1 ? `${cssIdent(tagOf(el))}:nth-child(${siblings.indexOf(el) + 1})` : cssIdent(tagOf(el));
   });
   return ['body', ...parts.reverse()].join(' > ');
@@ -108,7 +145,7 @@ function positionalCss(target: Element): string {
 
 function positionalXpath(target: Element): string {
   const parts = chainOf(target).map((el) => {
-    const alike = childElements(parentOf(el) as Element).filter((other) => tagOf(other) === tagOf(el));
+    const alike = childElements(containerOf(el) as Element).filter((other) => tagOf(other) === tagOf(el));
     return alike.length > 1 ? `${xpathTag(el)}[${alike.indexOf(el) + 1}]` : xpathTag(el);
   });
   return `/html/body/${parts.reverse().join('/')}`;

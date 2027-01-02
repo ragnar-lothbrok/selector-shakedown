@@ -1,11 +1,13 @@
 import listing from '../examples/shop-listing.html?raw';
 import product from '../examples/product-page.html?raw';
 import signup from '../examples/signup-form.html?raw';
+import helpDesk from '../examples/help-desk.html?raw';
 import { chainOf, elementAt, pathTo, tagOf } from '../src/engine/dom.js';
 import {
   DEFAULT_RUNS, MAX_RUNS, MUTATIONS, Resolver, exportSnippets, parseLocator, parseRules, replayTrial, shakedownSteps,
   type LocatorReport, type Mutation, type Outcome, type Report, type Snippets, type Tally, type Trial,
 } from '../src/engine/index.js';
+import { containsAcross } from '../src/engine/tree.js';
 import { draggedFile, readHtmlFile } from './files.js';
 import { PageFrame, loadPage } from './frame.js';
 import { SHARE_PREFIX, ShareError, decodeTest, makeLink } from './share.js';
@@ -14,6 +16,7 @@ const SAMPLES: Record<string, { html: string; target: string }> = {
   'shop-listing': { html: listing, target: 'li:nth-child(2) button' },
   'product-page': { html: product, target: '#add-to-cart' },
   'signup-form': { html: signup, target: 'input[name="email"]' },
+  'help-desk': { html: helpDesk, target: "locator('ticket-card').nth(1).getByTestId('reply')" },
 };
 const MAX_HTML = 2_000_000;
 const MAX_FAILURES_SHOWN = 8;
@@ -59,16 +62,18 @@ async function openPage(html: string, sample: string | null, restore?: { target:
   document.querySelectorAll<HTMLElement>('[data-sample]').forEach((button) => {
     button.setAttribute('aria-pressed', String(button.dataset.sample === sample));
   });
-  $('page-note').textContent = loaded.removed.length
-    ? `Removed for safety: ${loaded.removed.slice(0, 8).join(', ')}${loaded.removed.length > 8 ? ' and more' : ''}. Positions can differ from the live page.`
-    : '';
+  const { removed, emptyFrames } = loaded;
+  $('page-note').textContent = [
+    removed.length ? `Removed for safety: ${removed.slice(0, 8).join(', ')}${removed.length > 8 ? ' and more' : ''}. Positions can differ from the live page.` : '',
+    emptyFrames ? `${emptyFrames === 1 ? 'One iframe is' : `${emptyFrames} iframes are`} empty here, because HTML does not include what an iframe loads.` : '',
+  ].filter(Boolean).join(' ');
   await preview.show(page);
   if (sample && !restore) {
     $<HTMLTextAreaElement>('custom').value = '';
     $<HTMLInputElement>('only-own').checked = false;
   }
   const kept = restore?.target ? elementAt(page, restore.target) : null;
-  const start = restore ? (kept && page.body.contains(kept) && kept !== page.body ? kept : null) : sample ? page.querySelector(SAMPLES[sample]?.target ?? '') : null;
+  const start = restore ? (kept && containsAcross(page.body, kept) && kept !== page.body ? kept : null) : sample ? (new Resolver(page).find(parseLocator(SAMPLES[sample]?.target ?? 'body'))[0] ?? null) : null;
   if (start) await select(start, true);
   else clearTarget(page.body.querySelector('*') ? 'Click an element in the page to start.' : 'This page has no elements to test.');
 }
@@ -253,7 +258,7 @@ function recommendation(report: Report, testId: string): HTMLElement {
     h('h3', {}, `Use this: ${percent(primary.survived, primary.trials)} survived, ${wrongText(primary)}`),
     h('dl', {}, ...row('Primary', primary), ...fallbacks.flatMap((f) => row('Fallback', f))),
     fallbacks.length > 0 && h('p', { class: 'hint' }, `Tried in that order, together they find the target in ${chain.survived} of ${chain.trials} changed pages and a wrong element in ${chain.wrong}.`),
-    snippetTabs(exportSnippets(pick, { testIdAttribute: testId })),
+    snippetTabs(exportSnippets(pick, { testIdAttribute: testId, shadow: report.targetInShadow, tested: report.tested })),
   );
 }
 
@@ -515,7 +520,7 @@ $('find').addEventListener('submit', (event) => {
     const found = new Resolver(page, { testIdAttribute }).find(parseLocator($<HTMLInputElement>('find-input').value));
     const only = found[0];
     if (found.length !== 1 || !only) error.textContent = `That locator matches ${found.length} elements. It has to match one.`;
-    else if (!page.body.contains(only) || only === page.body) error.textContent = 'Pick an element inside the page body.';
+    else if (!containsAcross(page.body, only) || only === page.body) error.textContent = 'Pick an element inside the page body.';
     else void select(only, true);
   } catch (problem) {
     error.textContent = problem instanceof Error ? problem.message : String(problem);

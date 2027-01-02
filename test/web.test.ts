@@ -10,7 +10,7 @@ import { MAX_LINK, SHARE_PREFIX, ShareError, decodeTest, encodeTest, makeLink, t
 const test: SharedTest = {
   sample: null,
   html: '<main><h1>Café menu</h1><button id="order">Order — £4</button></main>',
-  target: [1, 0, 1],
+  target: [1, 0, -1, 1, -2, 1],
   seed: 'my seed',
   runs: 12,
   testId: 'data-qa',
@@ -65,7 +65,7 @@ describe('link to a test', () => {
     ['a missing field', () => pack({ v: 1, ...test, seed: undefined })],
     ['runs as text', () => pack({ v: 1, ...test, runs: '12' })],
     ['runs above the limit', () => pack({ v: 1, ...test, runs: 100_000 })],
-    ['a target that is not a list of positions', () => pack({ v: 1, ...test, target: [1, -1] })],
+    ['a target that is not a list of positions', () => pack({ v: 1, ...test, target: [1, -3] })],
     ['switched-off changes that are not a list of ids', () => pack({ v: 1, ...test, off: [1] })],
     ['a target given as text', () => pack({ v: 1, ...test, target: '#order' })],
     ['a seed of absurd length', () => pack({ v: 1, ...test, seed: 's'.repeat(500) })],

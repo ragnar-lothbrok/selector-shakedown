@@ -3,7 +3,7 @@ import { dirname, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import { JSDOM } from 'jsdom';
 import {
-  DEFAULT_RUNS, DEFAULT_SEED, MAX_RUNS, MUTATIONS, Resolver, RuleError, exportSnippets, parseLocator, parseRules, shakedown,
+  DEFAULT_RUNS, DEFAULT_SEED, MAX_RUNS, MUTATIONS, Resolver, RuleError, exportSnippets, openPage, parseLocator, parseRules, shakedown,
   type LocatorReport, type Mutation, type Report, type Snippets,
 } from './engine/index.js';
 
@@ -195,7 +195,8 @@ function failure(r: LocatorReport, { minimum, failOnWrong }: Pick<Job, 'minimum'
 function runJob(job: Job) {
   const html = readText(job.page, 'page');
   // jsdom does not run scripts or load resources unless it is told to.
-  const doc = new JSDOM(html).window.document;
+  const parse = (text: string) => new JSDOM(text).window.document;
+  const doc = openPage(parse(html), parse);
   const resolverOptions = job.testId ? { testIdAttribute: job.testId } : {};
   const targetText = job.target ?? job.locators[0];
   if (!targetText) throw new InputError('Give --target or at least one --selector.');
@@ -219,7 +220,7 @@ function runJob(job: Job) {
     if (error instanceof RuleError) throw new InputError(error.message);
     throw error;
   }
-  const snippets = report.recommendation ? exportSnippets(report.recommendation, resolverOptions) : null;
+  const snippets = report.recommendation ? exportSnippets(report.recommendation, { ...resolverOptions, shadow: report.targetInShadow, tested: report.tested }) : null;
   const own = [...report.tested, ...report.rejected].filter((r) => r.source === 'custom');
   const checking = job.minimum !== null || job.failOnWrong;
   const failed = own.flatMap((r) => {

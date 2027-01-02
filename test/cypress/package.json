@@ -1,0 +1,11 @@
+{
+  "private": true,
+  "description": "Runs the exported Cypress snippets in a real Cypress project",
+  "devDependencies": {
+    "@testing-library/cypress": "^10.1.3",
+    "cypress": "^16.7.0"
+  },
+  "scripts": {
+    "test": "cypress run --browser chrome"
+  }
+}

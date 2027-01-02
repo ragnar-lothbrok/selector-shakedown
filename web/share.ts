@@ -112,7 +112,7 @@ export async function decodeTest(text: string): Promise<SharedTest> {
     isText(locators, 20_000) && isText(rules, 50_000) &&
     typeof runs === 'number' && Number.isInteger(runs) && runs >= 1 && runs <= MAX_RUNS &&
     typeof generate === 'boolean' && Array.isArray(off) && off.length <= 50 && off.every((id) => isText(id, 40)) &&
-    (target === null || (Array.isArray(target) && target.length <= 500 && target.every((n) => Number.isInteger(n) && n >= 0)));
+    (target === null || (Array.isArray(target) && target.length <= 500 && target.every((n) => Number.isInteger(n) && n >= -2) /* -1 and -2 step into a shadow root or an iframe */));
   if (!ok) throw new ShareError('This link is damaged.');
   return { sample, html, target, seed, runs, testId, locators, rules, generate, off } as SharedTest;
 }

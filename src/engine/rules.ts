@@ -1,5 +1,7 @@
 import { classesOf, tagOf, textNodesIn } from './dom.js';
-import { MUTATIONS, type Mutation, type MutationContext } from './mutations.js';
+import { queryAcross } from './css.js';
+import { MUTATIONS, moveSlot, type Mutation, type MutationContext } from './mutations.js';
+import { allRoots, containsAcross } from './tree.js';
 
 /*
  * Change rules written as data, so a team can describe the changes its own
@@ -91,7 +93,7 @@ function readStep(raw: unknown, at: string): Step {
 function matching(doc: Document, step: Step, id: string, fallback: string): Element[] {
   const where = step.where ?? fallback;
   try {
-    return Array.from(doc.querySelectorAll(where)).filter((el) => !['html', 'head', 'body'].includes(tagOf(el)) && !el.closest('head'));
+    return allRoots(doc).filter((root): root is Document => root.nodeType === 9).flatMap((page) => [...queryAcross(page, where)]).filter((el) => !['html', 'head', 'body'].includes(tagOf(el)) && !el.closest('head'));
   } catch {
     throw new RuleError(`Rule "${id}": "${where}" is not a CSS selector`);
   }
@@ -137,15 +139,15 @@ function applyStep(step: Step, id: string, { doc, target, rng }: MutationContext
       const from = step.from as string;
       const to = step.to as string;
       const nodes = new Set<Text>();
-      for (const el of matching(doc, step, id, 'body')) for (const node of textNodesIn(el)) nodes.add(node);
-      if (!step.where) for (const node of textNodesIn(doc.body)) nodes.add(node);
+      if (step.where) for (const el of matching(doc, step, id, '')) for (const node of textNodesIn(el)) nodes.add(node);
+      else for (const root of allRoots(doc)) if (root.nodeType === 9) for (const node of textNodesIn((root as Document).body)) nodes.add(node);
       const found = take([...nodes].filter((node) => (node.nodeValue ?? '').includes(from)));
       for (const node of found) node.nodeValue = (node.nodeValue ?? '').split(from).join(to);
       return found.length ? `"${from}" replaced with "${to}" in ${count(found.length, 'piece')} of text` : null;
     }
     case 'remove-element': {
       // The target and everything around it stay, or there would be nothing left to find.
-      const found = take(matching(doc, step, id, '*').filter((el) => !el.contains(target)));
+      const found = take(matching(doc, step, id, '*').filter((el) => !containsAcross(el, target)));
       let removed = 0;
       for (const el of found) {
         if (!el.isConnected) continue; // already gone with a parent
@@ -158,7 +160,8 @@ function applyStep(step: Step, id: string, { doc, target, rng }: MutationContext
       const tag = step.tag ?? 'div';
       const found = take(matching(doc, step, id, '*'));
       for (const el of found) {
-        const wrapper = doc.createElement(tag);
+        const wrapper = el.ownerDocument.createElement(tag);
+        moveSlot(el, wrapper);
         el.replaceWith(wrapper);
         wrapper.append(el);
       }

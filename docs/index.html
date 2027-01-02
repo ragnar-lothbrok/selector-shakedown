@@ -77,7 +77,7 @@
 <p class="note">The survival rates describe these made-up changes. They are not a forecast for your site. Use them to compare locators and to see how each one breaks.</p>
 <ul>
 <li>It does not run a browser. Locators are matched by its own code, written to follow Playwright. Stylesheets are not applied, so an element hidden by a CSS rule still counts as visible.</li>
-<li>It does not look inside shadow DOM or iframes, and it does not run the page's scripts.</li>
+<li>It looks into open shadow roots and into iframes, if they are <a href="cli.html#nested">saved in the HTML</a>. It does not run the page's scripts.</li>
 <li>It does not send your HTML anywhere. The web page works on it inside the tab. A link to a test is made only when you press the button for it, and then the page travels inside the link itself.</li>
 </ul>
 <p>The full list of limits is in the <a href="https://github.com/ragnar-lothbrok/selector-shakedown#known-limits">README</a>.</p>

@@ -26,6 +26,7 @@ Run these before you open a pull request. CI runs the same ones, on Node 22 and 
 npm run typecheck   # strict TypeScript over src/, web/ and test/
 npm test            # all unit tests
 npm run test:browser  # the built web page in Chrome; needs Google Chrome
+npm run test:cypress  # every Cypress snippet in a real Cypress project; downloads Cypress the first time
 npm run build:web   # the web page and documentation build
 ```
 
@@ -43,6 +44,7 @@ What each test file covers:
 | `test/mutations.test.ts` | Every kind of page change: what it alters, that the target stays in the page, that the same seed repeats |
 | `test/locators.test.ts` | Reading locators and matching them: roles, names, labels, text, chains |
 | `test/shakedown.test.ts` | Uniqueness, the four outcomes including the wrong-element case, repeatability, the recommendation and snippets |
+| `test/nested.test.ts` | Shadow roots and iframes: opening, copying, matching, changing, suggestions and snippets |
 | `test/cli.test.ts` | The command line tool: output, JSON, exit codes, and one run of the compiled command |
 | `test/rules.test.ts` | Change rules: what each action does, every refusal, and rules inside a run |
 | `test/config.test.ts` | `--rules` and `--config`: output, exit codes, and every mistake in a file that must be refused |
@@ -78,6 +80,7 @@ The link to the documentation only works in the built site (`npm run build:web`,
 
 - TypeScript in strict mode, ES modules, two-space indent, single quotes, semicolons. There is no linter or formatter, so match the code around you.
 - Comments say why, not what.
+- A page can hold shadow roots and iframes. Walk it with the helpers in `src/engine/tree.ts`; `querySelectorAll`, `contains` and `parentElement` stop at their edges.
 - Read attributes with `getAttribute` and children through `childNodes`. Form fields named `id` or `children` shadow the DOM properties of their form.
 - Anything random goes through the seeded generator in `src/engine/rng.ts`. Never call `Math.random` or read the clock in the engine: the same seed must give the same report.
 - A page change must never remove or replace the target element, and must return `null` when the page has nothing for it to change.

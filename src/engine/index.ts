@@ -4,6 +4,7 @@ export { generateCandidates } from './generate.js';
 export { MUTATIONS, type Mutation, type MutationContext } from './mutations.js';
 export { parseRules, RuleError, RULE_ACTIONS, WRAP_TAGS, type RuleAction } from './rules.js';
 export { createRng, type Rng } from './rng.js';
+export { openPage, pageHtml, frameDocument } from './tree.js';
 export { exportSnippets, type Snippets } from './snippets.js';
 export type { Recommendation } from './recommend.js';
 export {

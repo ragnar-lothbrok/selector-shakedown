@@ -9,7 +9,9 @@ export type Step =
   | { kind: 'text'; text: TextMatch; exact?: boolean }
   | { kind: 'testid'; id: TextMatch }
   | { kind: 'filter'; hasText: TextMatch }
-  | { kind: 'nth'; index: number };
+  | { kind: 'nth'; index: number }
+  /** Goes into the iframe found by the steps before it. */
+  | { kind: 'frame' };
 
 /** One or more steps, each searched inside the results of the one before. */
 export interface Locator {
@@ -26,6 +28,7 @@ export class LocatorSyntaxError extends Error {
  *   XPath          //button[1]        (or xpath=//button[1])
  *   Playwright     getByRole('button', { name: 'Save' })
  *                  getByRole('listitem').filter({ hasText: 'Blue' }).getByRole('button')
+ *                  frameLocator('#payment').getByLabel('Card number')
  */
 export function parseLocator(input: string): Locator {
   const text = input.trim().replace(/;$/, '').trim();
@@ -33,7 +36,7 @@ export function parseLocator(input: string): Locator {
   if (/^css=/i.test(text)) return { steps: [{ kind: 'css', value: text.slice(4).trim() }] };
   if (/^xpath=/i.test(text)) return { steps: [{ kind: 'xpath', value: text.slice(6).trim() }] };
   if (/^(\/\/?|\(\s*\/|\.\/)/.test(text)) return { steps: [{ kind: 'xpath', value: text }] };
-  if (/^(await\s+)?(page\.)?(getBy[A-Z]\w*|locator)\s*\(/.test(text)) {
+  if (/^(await\s+)?(page\.)?(getBy[A-Z]\w*|locator|frameLocator)\s*\(/.test(text)) {
     return new CallParser(text.replace(/^await\s+/, '').replace(/^page\./, '')).parse();
   }
   return { steps: [{ kind: 'css', value: text }] };
@@ -57,6 +60,7 @@ class CallParser {
       steps.push(...this.toSteps(name, this.args()));
       this.space();
     } while (this.take('.'));
+    if (steps.at(-1)?.kind === 'frame') this.fail('say what to look for inside the frame');
     if (this.pos < this.src.length) this.fail(`unexpected "${this.src.slice(this.pos, this.pos + 12)}"`);
     return { steps };
   }
@@ -103,6 +107,11 @@ class CallParser {
         const o = options(['hasText'], first);
         return [{ kind: 'filter', hasText: match(o.hasText) }];
       }
+      case 'frameLocator':
+        if (typeof first !== 'string') this.fail('frameLocator needs a selector string');
+        return [...parseLocator(first).steps, { kind: 'frame' }];
+      case 'contentFrame':
+        return [{ kind: 'frame' }];
       case 'first':
         return [{ kind: 'nth', index: 0 }];
       case 'last':
@@ -261,6 +270,8 @@ export function formatStep(step: Step): string {
       return `getByTestId(${formatMatch(step.id)})`;
     case 'filter':
       return `filter({ hasText: ${formatMatch(step.hasText)} })`;
+    case 'frame':
+      return 'contentFrame()';
     case 'nth':
       return step.index === 0 ? 'first()' : step.index === -1 ? 'last()' : `nth(${step.index})`;
   }
@@ -271,5 +282,15 @@ export function formatLocator(locator: Locator): string {
   const only = locator.steps.length === 1 ? locator.steps[0] : undefined;
   if (only?.kind === 'css') return only.value;
   if (only?.kind === 'xpath') return /^(\/|\(\s*\/|\.\/)/.test(only.value) ? only.value : `xpath=${only.value}`;
-  return locator.steps.map(formatStep).join('.');
+  return formatSteps(locator.steps);
+}
+
+/** The steps as Playwright calls. CSS followed by a frame step is written as frameLocator('…'). */
+export function formatSteps(steps: readonly Step[]): string {
+  const calls: string[] = [];
+  steps.forEach((step, i) => {
+    if (step.kind === 'frame' && steps[i - 1]?.kind === 'css') return;
+    calls.push(step.kind === 'css' && steps[i + 1]?.kind === 'frame' ? `frameLocator(${quote(step.value)})` : formatStep(step));
+  });
+  return calls.join('.');
 }

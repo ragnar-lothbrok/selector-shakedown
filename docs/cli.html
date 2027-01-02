@@ -50,6 +50,15 @@ selector-shakedown &lt;page.html&gt; --selector &lt;locator&gt; [--selector &lt;
 selector-shakedown --config &lt;file.json&gt; [--json] [--trials] [--snippets]</code></pre>
 <p>The target is the element you mean. It must match exactly one element on the original page. Without <code>--target</code>, the target is whatever the first <code>--selector</code> finds. Use <code>-</code> in place of the file to read the page from standard input. Put quotes around every locator.</p>
 
+<h2 id="nested">Shadow roots and iframes</h2>
+<p>Both are read when the HTML holds them: a shadow root as <code>&lt;template shadowrootmode="open"&gt;</code>, an iframe in its <code>srcdoc</code>. Copying the HTML from developer tools leaves them out. <a href="save-page.js">save-page.js</a> writes them in: paste it into the console of the page, then run <code>copy(savePage())</code>.</p>
+<pre><code># CSS, roles, labels, text and test ids look into open shadow roots
+npx selector-shakedown examples/help-desk.html -t '#ticket-field-90817 [data-testid="reply"]'
+
+# An iframe has to be entered, as in Playwright
+npx selector-shakedown examples/help-desk.html -t "frameLocator('iframe').getByLabel('Card number')"</code></pre>
+<p>XPath does not look into shadow roots. Closed shadow roots and iframes of another site cannot be read by a script, so they cannot be tested.</p>
+
 <h2>Options</h2>
 <div class="scroll"><table>
 <thead><tr><th>Option</th><th>What it does</th></tr></thead>

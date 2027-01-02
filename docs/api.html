@@ -70,8 +70,11 @@ if (report.recommendation) console.log(exportSnippets(report.recommendation).pla
 <tr><td><code>parseLocator(text)</code></td><td>Reads CSS, XPath or a chain of Playwright calls into a locator object. Throws <code>LocatorSyntaxError</code> with a plain explanation.</td></tr>
 <tr><td><code>formatLocator(locator)</code></td><td>Writes a locator object back as text.</td></tr>
 <tr><td><code>generateCandidates(resolver, target)</code></td><td>Suggests locators for an element. They are not yet checked for uniqueness.</td></tr>
-<tr><td><code>new Resolver(doc, options?)</code></td><td>Runs locators against one state of a document. <code>find(locator)</code> returns every match in document order; <code>role(el)</code>, <code>name(el)</code> and <code>labels(el)</code> return what the matching is based on. Make a new one after the document changes.</td></tr>
-<tr><td><code>exportSnippets(recommendation, options?)</code></td><td>Returns <code>{ playwright, cypress, javascript }</code> as text.</td></tr>
+<tr><td><code>new Resolver(doc, options?)</code></td><td>Runs locators against one state of a document. <code>find(locator)</code> returns every match in the order Playwright gives; <code>resolve(locator)</code> also tells how many iframes matched, when that was more than one; <code>role(el)</code>, <code>name(el)</code> and <code>labels(el)</code> return what the matching is based on. Make a new one after the document changes.</td></tr>
+<tr><td><code>exportSnippets(recommendation, options?)</code></td><td>Returns <code>{ playwright, cypress, javascript }</code> as text. Options: <code>testIdAttribute</code>; <code>shadow</code>, to which you pass <code>report.targetInShadow</code>; and <code>tested</code>, to which you pass <code>report.tested</code>, so that the next best locator is used where Cypress or plain JavaScript cannot express the recommended one.</td></tr>
+<tr><td><code>openPage(doc, parse)</code></td><td>Call it once on a freshly parsed page that has shadow roots or iframes, before anything else. It turns <code>&lt;template shadowrootmode="open"&gt;</code> into shadow roots and the <code>srcdoc</code> of iframes into documents, at any depth, and returns <code>doc</code>. <code>parse</code> is your function from HTML text to a <code>Document</code>.</td></tr>
+<tr><td><code>frameDocument(iframe)</code></td><td>The document that <code>openPage</code> made for an iframe, or <code>null</code>. Use it to pick a target inside.</td></tr>
+<tr><td><code>pageHtml(doc)</code></td><td>The reverse of <code>openPage</code>: one HTML text with the shadow roots and iframes written into it. Useful to save the changed page of a trial.</td></tr>
 <tr><td><code>createRng(seed)</code></td><td>The seeded random source used by the changes.</td></tr>
 <tr><td><code>MUTATIONS</code></td><td>The list of changes. Each has <code>id</code>, <code>label</code>, <code>description</code> and <code>apply</code>.</td></tr>
 <tr><td><code>DEFAULT_RUNS</code>, <code>DEFAULT_SEED</code></td><td>20 and <code>"shakedown"</code>.</td></tr>
@@ -106,6 +109,7 @@ const report = shakedown(doc, target, { extraMutations });</code></pre>
 <tbody>
 <tr><td><code>seed</code>, <code>runs</code></td><td>What the run used.</td></tr>
 <tr><td><code>target</code></td><td>A one-line description of the target element.</td></tr>
+<tr><td><code>targetFrames</code>, <code>targetInShadow</code></td><td>How many iframes the target is inside, and whether it or an iframe around it is in a shadow root.</td></tr>
 <tr><td><code>mutations</code></td><td>One entry per kind of change: <code>id</code>, <code>label</code>, <code>description</code>, <code>trials</code> that ran and <code>skipped</code> ones where the page had nothing to change.</td></tr>
 <tr><td><code>tested</code></td><td>The locators that were tested, best first. See below.</td></tr>
 <tr><td><code>rejected</code></td><td>Locators that did not find the target alone on the original page. Same shape as <code>tested</code>, with zero trials.</td></tr>

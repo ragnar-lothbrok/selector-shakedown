@@ -1,9 +1,10 @@
 import { readFileSync } from 'node:fs';
 import { JSDOM } from 'jsdom';
-import { MUTATIONS, createRng, parseLocator, Resolver, type Mutation } from '../src/engine/index.js';
+import { MUTATIONS, createRng, openPage, parseLocator, Resolver, type Mutation } from '../src/engine/index.js';
 
 export function page(html: string): Document {
-  return new JSDOM(html).window.document;
+  const parse = (text: string) => new JSDOM(text).window.document;
+  return openPage(parse(html), parse);
 }
 
 const files = new Map<string, string>();

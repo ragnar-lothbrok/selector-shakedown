@@ -36,6 +36,7 @@ It never fails loudly. In 34 of 180 changed pages it adds a different product to
 - Counts four outcomes on their own: survived, found nothing, found several, found the wrong element.
 - Shows the change behind every failure. In the browser you can open the changed page and see the target and the wrong match outlined.
 - Recommends a primary locator and adds fallbacks only where they help.
+- Looks into open shadow roots and iframes, as Playwright does.
 - Exports Playwright, Cypress and plain JavaScript snippets.
 - Can fail a build when one of your locators is risky (`--min-survival`, `--fail-on-wrong`).
 - Checks many targets on many pages in one run, from a config file, with one summary and one exit code.
@@ -181,7 +182,7 @@ for (const r of report.tested) {
 if (report.recommendation) console.log(exportSnippets(report.recommendation).playwright);
 ```
 
-The engine works on any standard `Document`, so it runs in Node with jsdom and in the browser.
+The engine works on any standard `Document`, so it runs in Node with jsdom and in the browser. If the page has shadow roots or iframes, pass it through `openPage(doc, parse)` first; `parse` is your function from HTML text to a `Document`.
 
 ### Getting the HTML of your page
 
@@ -190,6 +191,7 @@ Use the page as the browser shows it, not "View source", which misses whatever s
 - **By hand:** open the browser's developer tools, right-click the `<html>` element and copy its outer HTML.
 - **From a Playwright test:** `fs.writeFileSync('page.html', await page.content())`.
 - **From a Cypress test:** `cy.document().then((doc) => cy.writeFile('page.html', doc.documentElement.outerHTML))`.
+- **With web components or iframes:** those three leave out shadow roots and what is inside iframes. Paste [save-page.js](https://ragnar-lothbrok.github.io/selector-shakedown/docs/save-page.js) into the console and run `copy(savePage())`. In a Playwright test, run `await page.addScriptTag({ path: 'save-page.js' })` and then `await page.evaluate(() => savePage())`.
 
 A saved page can hold names, addresses or tokens from the account you were signed in with. Use a test account, and look before you commit or share the file.
 
@@ -210,7 +212,8 @@ A saved page can hold names, addresses or tokens from the account you were signe
 | Not tested, because they do not find the target alone | That locator already finds nothing, or several elements, on the unchanged page |
 | Skipped ...: nothing on this page to change | The page has, for example, no generated ids. Those changes are left out of the count |
 | No locator is worth recommending | Every locator breaks or goes wrong too often. A test id or a clear label on the element would help |
-| No element found, but it is on the page | It may sit in a shadow root or an iframe, or be added by a script. Save the rendered HTML, see above |
+| No element found, but it is on the page | A script may have added it, or it sits in a shadow root or an iframe that was not saved. Save the page with `save-page.js`, see above |
+| No element found, and it is in an iframe | Start the locator with `frameLocator('iframe')`, as in Playwright |
 
 ## Configuration
 
@@ -236,6 +239,9 @@ The [documentation](https://ragnar-lothbrok.github.io/selector-shakedown/docs/) 
 - CSS and XPath
 - Playwright `getByRole` (with `name`, `exact`, `level`), `getByLabel`, `getByText`, `getByTestId`
 - Chains with `locator`, `filter({ hasText })`, `first`, `last` and `nth`
+- `frameLocator('…')` and `contentFrame()` to go into an iframe
+
+As in Playwright, everything but XPath looks into open shadow roots, and nothing looks into an iframe unless you say so. When several iframes match, the result is "found several", because Playwright stops there.
 
 It suggests locators of all these kinds for the element you pick. Names can be strings or regular expressions. Anything else is reported as unsupported, not ignored.
 
@@ -279,19 +285,20 @@ A change type is left out of the count when the page has nothing for it to chang
 
 - **The rates describe these made-up changes, not your site.** A 96% here is not a 96% chance of surviving your next release. The mix of changes and their weights are my own choices. Use the numbers to compare locators and to see how each one breaks.
 - **Stylesheets are ignored when matching.** An element hidden by a CSS rule still counts as visible, and text from `::before` is not seen. The `hidden` attribute, `aria-hidden`, inline `display: none` and closed `<details>` are respected.
-- **Role and name matching is a reimplementation.** Names and most roles come from [dom-accessibility-api](https://github.com/eps1lon/dom-accessibility-api), with extra rules to follow Playwright. In a comparison against Playwright 1.66 on Chrome 159, all 15,258 lookups on changed copies of four small pages agreed. Real pages will contain things those four do not. CI repeats it on every push, and you can run it with `npm run compare`.
-- **No shadow DOM or iframes.** Only the HTML you give it is tested, before any script runs. For a page built by scripts, copy the rendered HTML from the browser's developer tools.
+- **Role and name matching is a reimplementation.** Names and most roles come from [dom-accessibility-api](https://github.com/eps1lon/dom-accessibility-api), with extra rules to follow Playwright. In a comparison against Playwright 1.66 on Chrome 159, all 26,034 lookups on changed copies of six small pages agreed. Two of the pages are built from shadow roots and iframes. Real pages will contain things those six do not. CI repeats it on every push, and you can run it with `npm run compare`.
+- **Only the HTML you give it is tested.** No script runs and nothing is loaded. For a page built by scripts, save the rendered page, see [Getting the HTML of your page](#getting-the-html-of-your-page).
+- **Shadow roots and iframes have to be in the HTML**, as `<template shadowrootmode="open">` and `srcdoc`. Closed shadow roots and iframes of another site cannot be read by any script, so they cannot be tested. Inside `:is()`, `:not()` and `:has()` a CSS selector does not cross into a shadow root.
 - **Generated names are guessed from their shape.** An unusual hash may be treated as hand-written, or the reverse.
 - **A match inside the target counts as wrong.** If a locator finds the `<span>` in your button, a click may still work, but it is not the element you picked.
 - **The web page removes scripts, frames and event handlers** from pasted HTML, so `:nth-child` positions can differ from the live page. It shows what it removed. The command line keeps them in place but does not run them.
-- **Snippets are starting points.** The Cypress ones use [Testing Library](https://testing-library.com/docs/cypress-testing-library/intro/) for roles, labels and text, and its matching rules differ a little from Playwright's.
+- **Snippets are starting points.** The Cypress ones use [Testing Library](https://testing-library.com/docs/cypress-testing-library/intro/) for roles, labels and text, and its matching rules differ a little from Playwright's. Testing Library does not look into shadow roots, so there the Cypress snippet uses CSS, if need be from the next best locator.
 
 ## What is real and what is a stand-in
 
-- **Locator matching is a stand-in for Playwright.** No browser is driven. The matching is this project's own code, checked against real Playwright by `npm run compare`, on four small pages.
+- **Locator matching is a stand-in for Playwright.** No browser is driven. The matching is this project's own code, checked against real Playwright by `npm run compare`, on six small pages.
 - **The page changes are invented.** They imitate common kinds of change. They are not recorded from real releases.
 - **The sample pages are made up.** The shop, the lamp and the allotment club in `examples/` do not exist.
-- **The snippets are generated text.** The browser tests run the Playwright and plain JavaScript ones in Chrome on the sample pages and check that they find the target. The Cypress ones have not been run.
+- **The snippets are generated text.** The browser tests run the Playwright and plain JavaScript ones in Chrome on the sample pages and check that they find the target. The Cypress ones run in a real Cypress project, in `test/cypress`, on the same pages.
 - **CSS and XPath are real.** They run through the DOM's own `querySelectorAll` and `document.evaluate`.
 
 ## Decisions made for the owner to confirm
@@ -355,7 +362,7 @@ There is no database. These are the structures the engine works with; the report
 
 [![Data model: a report holds locator reports, trials and a recommendation](docs/diagrams/data-model.drawio.svg)](docs/diagrams/data-model.drawio.svg)
 
-- A `Step` has one of eight kinds: `css`, `xpath`, `role`, `label`, `text`, `testid`, `filter`, `nth`. Each step searches inside the results of the one before.
+- A `Step` has one of nine kinds: `css`, `xpath`, `role`, `label`, `text`, `testid`, `filter`, `nth`, `frame`. Each step searches inside the results of the one before. `frame` goes into the iframe that was found.
 - A `Hit` outcome is `survived`, `missing`, `wrong` or `ambiguous`. A baseline can also be `invalid`, with an `error`, when the locator cannot be read.
 - A `Mutation` is one kind of change. Nine are built in; `parseRules` turns your JSON rules into more of them.
 - `SharedTest` is what a link to a test carries. It belongs to the web page (`web/share.ts`), not to the engine.
@@ -401,13 +408,14 @@ npm install         # also builds the command line tool
 npm test            # all unit tests, no browser needed
 npm run test:browser  # the built web page in real Chrome
 npm run compare     # locator matching against real Playwright, in Chrome
+npm run test:cypress  # every Cypress snippet in a real Cypress project
 npm run typecheck   # types in the engine, web page and tests
 npm run dev         # web page with live reload
 npm run build       # engine and command line tool, into dist/
 npm run build:web   # web page and documentation, into site/
 ```
 
-There is no linter. CI runs the type check and the unit tests on Node 22 and 24, and the two Chrome checks on Node 24. Those two need Google Chrome installed; nothing else is downloaded.
+There is no linter. CI runs the type check and the unit tests on Node 22 and 24, and the three Chrome checks on Node 24. Those three need Google Chrome installed. The Cypress check has its own `package.json` in `test/cypress`, and downloads Cypress the first time; the others download nothing.
 
 ### Project layout
 
@@ -417,8 +425,8 @@ There is no linter. CI runs the type check and the unit tests on Node 22 and 24,
 | `src/command.ts`, `src/cli.ts` | The command line tool and its thin entry file |
 | `web/` | The web page, built with Vite |
 | `docs/` | The documentation pages: plain HTML and CSS, no build step. The draw.io diagrams are in `docs/diagrams/` |
-| `examples/` | Three made-up sample pages, a sample rules file and a sample config file |
-| `test/` | Unit tests, including one that keeps `docs/` in step with the code. `test/browser/` holds the tests that need Chrome |
+| `examples/` | Four made-up sample pages, one of them with shadow DOM and an iframe, a sample rules file and a sample config file |
+| `test/` | Unit tests, including one that keeps `docs/` in step with the code. `test/browser/` holds the tests that need Chrome, and `test/cypress/` a small Cypress project |
 | `scripts/` | The comparison against Playwright |
 
 The web page and the documentation are published together by the workflow in `.github/workflows/ci.yml` after the tests pass. The documentation ends up under `docs/` on the same site.

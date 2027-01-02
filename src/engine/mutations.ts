@@ -1,6 +1,7 @@
-import { chainOf, childElements, classesOf, normalise, parentOf, shorten, tagOf, textNodesIn } from './dom.js';
+import { chainOf, childElements, classesOf, normalise, shorten, tagOf, textNodesIn } from './dom.js';
 import { isGeneratedId, splitHashedClass } from './names.js';
 import type { Rng } from './rng.js';
+import { allRoots, cloneAcross, containerOf, containsAcross, elementsAcross, isShadowRoot, queryEverywhere } from './tree.js';
 
 export interface MutationContext {
   doc: Document;
@@ -20,8 +21,8 @@ export interface Mutation {
 const ID_LISTS = ['for', 'aria-labelledby', 'aria-describedby', 'aria-controls', 'aria-owns', 'aria-activedescendant', 'headers', 'form', 'list'];
 
 /** Renames ids under a root and keeps everything that points at them working. */
-function renameIds(root: ParentNode, renames: Map<string, string>) {
-  root.querySelectorAll('*').forEach((el) => {
+function renameIds(elements: Element[], renames: Map<string, string>) {
+  elements.forEach((el) => {
     const id = el.getAttribute('id');
     if (id !== null && renames.has(id)) el.setAttribute('id', renames.get(id) as string);
     for (const attr of ID_LISTS) {
@@ -34,7 +35,7 @@ function renameIds(root: ParentNode, renames: Map<string, string>) {
 }
 
 function renameClasses(doc: Document, rename: (name: string) => string) {
-  doc.querySelectorAll('[class]').forEach((el) => {
+  queryEverywhere(doc, '[class]').forEach((el) => {
     const before = classesOf(el);
     const after = before.map(rename);
     if (after.some((name, i) => name !== before[i])) el.setAttribute('class', after.join(' '));
@@ -54,7 +55,7 @@ const rehashClasses: Mutation = {
   description: 'Every class that looks build-generated (css-1k2j3h, Button_root__x7Yz9) gets a new hash, as after a new build.',
   apply({ doc, rng }) {
     const renames = new Map<string, string>();
-    doc.querySelectorAll('[class]').forEach((el) => {
+    queryEverywhere(doc, '[class]').forEach((el) => {
       for (const name of classesOf(el)) {
         const hashed = splitHashedClass(name);
         if (hashed && !renames.has(name)) renames.set(name, hashed.prefix + randomHash(rng, hashed.hash.length));
@@ -72,7 +73,7 @@ const regenerateIds: Mutation = {
   description: 'Every id that looks generated (:r3:, ember412, field-90817) gets a new value. Labels and ARIA references follow.',
   apply({ doc, rng }) {
     const renames = new Map<string, string>();
-    doc.querySelectorAll('[id]').forEach((el) => {
+    queryEverywhere(doc, '[id]').forEach((el) => {
       const id = el.getAttribute('id') ?? '';
       if (!isGeneratedId(id) || renames.has(id)) return;
       const next = id.replace(/\d+|(?<=:[a-z]*)[a-z](?=:$)/g, (part) => {
@@ -82,7 +83,7 @@ const regenerateIds: Mutation = {
       renames.set(id, next === id ? `${id}${rng.int(90) + 10}` : next);
     });
     if (renames.size === 0) return null;
-    renameIds(doc, renames);
+    renameIds(queryEverywhere(doc, '*'), renames);
     return `${renames.size} generated id${renames.size === 1 ? '' : 's'} changed`;
   },
 };
@@ -103,7 +104,7 @@ const renameNames: Mutation = {
     if (names.length === 0) return null;
     const { kind, name } = rng.pick(names);
     const next = rng.pick([`${name}-v2`, `new-${name}`, `${name}-item`]);
-    if (kind === 'id') renameIds(doc, new Map([[name, next]]));
+    if (kind === 'id') renameIds(queryEverywhere(doc, '*'), new Map([[name, next]]));
     else renameClasses(doc, (existing) => (existing === name ? next : existing));
     return `${kind} "${name}" renamed to "${next}"`;
   },
@@ -112,20 +113,30 @@ const renameNames: Mutation = {
 const NO_DIV_INSIDE = new Set('ul ol menu table thead tbody tfoot tr select optgroup datalist dl svg g'.split(' '));
 const TEXT_ONLY = new Set('p span button label a h1 h2 h3 h4 h5 h6 strong em small b i'.split(' '));
 
+/** A wrapper around slotted content has to take the slot over, or the content would vanish from the page. */
+export function moveSlot(el: Element, wrapper: Element) {
+  const container = containerOf(el);
+  const slot = container && !isShadowRoot(container) && container.shadowRoot ? el.getAttribute('slot') : null;
+  if (slot === null) return;
+  wrapper.setAttribute('slot', slot);
+  el.removeAttribute('slot');
+}
+
 const wrapElements: Mutation = {
   id: 'wrap',
   label: 'Wrappers appear',
   description: 'One or two extra wrapper elements are added around the target or its ancestors.',
-  apply({ doc, target, rng }) {
+  apply({ target, rng }) {
     const allowed = chainOf(target).filter((el) => {
-      const parent = parentOf(el);
-      return parent && !NO_DIV_INSIDE.has(tagOf(parent)) && el.namespaceURI === doc.documentElement.namespaceURI;
+      const parent = containerOf(el);
+      return parent && !NO_DIV_INSIDE.has(tagOf(parent)) && el.namespaceURI === el.ownerDocument.documentElement.namespaceURI;
     });
     if (allowed.length === 0) return null;
     const chosen = rng.shuffle(allowed).slice(0, 1 + rng.int(2));
     for (const el of chosen) {
-      const parent = parentOf(el) as Element;
-      const wrapper = doc.createElement(TEXT_ONLY.has(tagOf(parent)) ? 'span' : 'div');
+      const parent = containerOf(el) as Element | ShadowRoot;
+      const wrapper = el.ownerDocument.createElement(TEXT_ONLY.has(tagOf(parent)) ? 'span' : 'div');
+      moveSlot(el, wrapper);
       parent.insertBefore(wrapper, el);
       wrapper.appendChild(el);
     }
@@ -140,7 +151,7 @@ const reorderSiblings: Mutation = {
   apply({ target, rng }) {
     const spots = chainOf(target)
       .map((el) => {
-        const parent = parentOf(el);
+        const parent = containerOf(el);
         const siblings = parent && tagOf(parent) !== 'tr' ? childElements(parent) : [];
         const alike = siblings.filter((other) => tagOf(other) === tagOf(el));
         return { el, group: alike };
@@ -173,10 +184,12 @@ const insertSibling: Mutation = {
   apply({ doc, target, rng }) {
     const spots = chainOf(target)
       .map((el) => {
-        const parent = parentOf(el) as Element;
+        const parent = containerOf(el);
+        if (!parent) return null;
         const alike = childElements(parent).filter((other) => other !== el && tagOf(other) === tagOf(el));
         return { el, parent, alike };
       })
+      .filter((spot) => spot !== null)
       .filter(({ parent, alike }) => alike.length > 0 || !NO_DIV_INSIDE.has(tagOf(parent)));
     if (spots.length === 0) return null;
     const { el, parent, alike } = rng.pick(spots);
@@ -184,11 +197,11 @@ const insertSibling: Mutation = {
     let what: string;
     if (alike.length > 0) {
       const source = rng.pick(alike);
-      added = source.cloneNode(true) as Element;
+      added = cloneAcross(source);
       makeCopyDistinct(doc, added);
       what = `Copy of a similar <${tagOf(source)}>`;
     } else {
-      added = doc.createElement(TEXT_ONLY.has(tagOf(parent)) ? 'span' : 'div');
+      added = el.ownerDocument.createElement(TEXT_ONLY.has(tagOf(parent)) ? 'span' : 'div');
       added.setAttribute('class', 'notice');
       added.textContent = rng.pick(['Free delivery this week', 'We have updated our terms', 'New season, new range']);
       what = `Notice <${tagOf(added)}>`;
@@ -201,21 +214,21 @@ const insertSibling: Mutation = {
 
 /** A copied sibling needs its own ids, test ids and first line of text. */
 function makeCopyDistinct(doc: Document, copy: Element) {
-  const holder = doc.createDocumentFragment();
-  holder.appendChild(copy);
+  const inside = [copy, ...elementsAcross(copy)];
+  const roots = allRoots(doc);
   const ids = new Map<string, string>();
-  for (const el of [copy, ...Array.from(copy.querySelectorAll('*'))]) {
+  for (const el of inside) {
     const id = el.getAttribute('id');
     if (id) ids.set(id, `${id}-new`);
     for (const attr of ['data-testid', 'data-test', 'data-cy', 'data-qa', 'name']) {
       const value = el.getAttribute(attr);
       // Values already shared between siblings stay shared; one-off values must not be duplicated.
-      if (value && Array.from(doc.querySelectorAll(`[${attr}]`)).filter((other) => other.getAttribute(attr) === value).length === 1) {
+      if (value && roots.flatMap((root) => Array.from(root.querySelectorAll(`[${attr}]`))).filter((other) => other.getAttribute(attr) === value).length === 1) {
         el.setAttribute(attr, `${value}-new`);
       }
     }
   }
-  renameIds(holder, ids);
+  renameIds(inside, ids);
   const first = textNodesIn(copy)[0];
   if (first) first.nodeValue = `New: ${normalise(first.nodeValue)}`;
 }
@@ -284,7 +297,7 @@ function ownText(target: Element): TextSource[] {
   }
   const labels = new Set<Element>((target as HTMLInputElement).labels ?? []);
   for (const id of (target.getAttribute('aria-labelledby') ?? '').split(/\s+/)) {
-    const ref = id ? target.ownerDocument.getElementById(id) : null;
+    const ref = id ? (target.getRootNode() as Document | ShadowRoot).getElementById(id) : null;
     if (ref) labels.add(ref);
   }
   for (const label of labels) {
@@ -297,7 +310,7 @@ function ownText(target: Element): TextSource[] {
 function nearbyText(target: Element, own: TextSource[]): TextSource[] {
   const ownTexts = new Set(own.map((source) => source.read()));
   for (const ancestor of chainOf(target).slice(1)) {
-    const nodes = textNodesIn(ancestor).filter((node) => !target.contains(node) && !ownTexts.has(node.nodeValue ?? ''));
+    const nodes = textNodesIn(ancestor).filter((node) => !containsAcross(target, node) && !ownTexts.has(node.nodeValue ?? ''));
     if (nodes.length) return nodes.slice(0, 12).map((node) => textNodeSource(node, 'near the target'));
   }
   return [];

@@ -60,7 +60,7 @@
 <p>Each kind runs 20 times by default, with different random choices each time. The choices come from a seed, so the same page, target, seed and number of runs always give the same report. A kind is left out of the count when the page has nothing for it to change, for example a page with no generated ids.</p>
 
 <h2 id="rules">Your own change rules</h2>
-<p>The built-in changes are guesses about what sites do in general. If you know what your own site is about to do, such as renaming an attribute or rewording a button, you can write that down as a rule and test against it. Rules are JSON. Each rule becomes one more kind of change, with its own id, and is tested next to the built-in ones.</p>
+<p>The built-in changes are guesses about what sites do in general. If you know what your own site is about to do, such as renaming an attribute or rewording a button, you can write that down as a rule and test against it. Rules are JSON. Each rule becomes one more kind of change, with its own id, and is tested next to the built-in ones. Rules also reach into open shadow roots and into iframes.</p>
 <pre><code>{
   &quot;rules&quot;: [
     {
@@ -135,7 +135,7 @@
 <p>The "together" figure is what you get by trying the recommended locators in order and using the first that matches exactly one element.</p>
 
 <h2>Agreement with Playwright</h2>
-<p>Role and name matching uses the <a href="https://github.com/eps1lon/dom-accessibility-api">dom-accessibility-api</a> library, with extra rules to follow Playwright. A script in the repository, <code>scripts/compare-with-playwright.mjs</code>, loads changed pages in Chrome and compares both sides. In the last recorded run, all 15,258 lookups on changed copies of four small pages agreed. Real pages will contain things those four do not.</p>
+<p>Role and name matching uses the <a href="https://github.com/eps1lon/dom-accessibility-api">dom-accessibility-api</a> library, with extra rules to follow Playwright. A script in the repository, <code>scripts/compare-with-playwright.mjs</code>, loads changed pages in Chrome and compares both sides. In the last recorded run, all 26,034 lookups on changed copies of six small pages agreed, two of them built from shadow roots and iframes. Real pages will contain things those six do not.</p>
 </main>
 <footer>MIT licence. Survival rates describe synthetic page changes, not the odds on a real site.</footer>
 </body>

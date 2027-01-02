@@ -8,7 +8,7 @@ import { JSDOM } from 'jsdom';
 import { chromium, type Browser, type BrowserContext, type Page } from 'playwright-core';
 import { build } from 'vite';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import { exportSnippets, shakedown } from '../../src/engine/index.js';
+import { Resolver, exportSnippets, openPage, parseLocator, shakedown } from '../../src/engine/index.js';
 
 /*
  * Uses the built page the way a person would, in real Chrome. Every test also
@@ -134,6 +134,79 @@ describe('choosing a page and a target', () => {
       expect(prevented).toEqual([true, true]); // or the browser would leave the tool and show the file
       await preview().getByRole('heading', { name: title }).waitFor();
     }
+  });
+});
+
+describe('shadow DOM and iframes', () => {
+  const NESTED = `<main><h1>Nested</h1><x-card><template shadowrootmode="open"><style>button { color: green }</style><button data-testid="in-shadow" onclick="window.top.ran = 1">In shadow</button><script>window.top.ran = 2</script></template><p>light</p></x-card>
+    <iframe title="Inner" srcdoc="<style>p { color: green }</style><p>Framed</p><script>window.top.ran = 3</script><img src='data:,' onerror='window.top.ran = 4'><a href='https://example.com/'>Out</a><button>In frame</button><iframe srcdoc='<b onclick=1>Deep</b><script>window.top.ran = 5</script>'></iframe>"></iframe>
+    <iframe title="Elsewhere" src="https://example.com/"></iframe></main>`;
+
+  it('shows the sample with both, and tests the button in the web component', async () => {
+    await open();
+    await page.getByRole('button', { name: 'Shadow DOM and iframe' }).click();
+    await preview().getByRole('button', { name: 'Reply' }).first().waitFor();
+    await preview().frameLocator('iframe').getByRole('button', { name: 'Pay plot fee' }).waitFor();
+    await row("locator('ticket-card').filter(").first().waitFor();
+    expect(await preview().locator('ticket-card').nth(1).locator('button[data-shakedown-mark="target"]').count()).toBe(1);
+    expect(await preview().locator('ticket-card article').first().evaluate((el) => getComputedStyle(el).borderTopWidth)).toBe('1px');
+    expect(await page.locator('#page-note').textContent()).toBe('');
+  });
+  it('tests what is clicked in a shadow root or an iframe', async () => {
+    await open();
+    await paste(NESTED);
+    await preview().getByRole('button', { name: 'In shadow' }).click();
+    await row("getByTestId('in-shadow')").first().waitFor();
+    expect(await page.locator('#crumbs').innerText()).toMatch(/main\s*x-card\s*button/);
+    await preview().frameLocator('[title="Inner"]').getByRole('button', { name: 'In frame' }).click();
+    await row("frameLocator('iframe[title=\"Inner\"]')").first().waitFor();
+    await preview().frameLocator('[title="Inner"]').frameLocator('iframe').getByText('Deep').click();
+    await row(".frameLocator('iframe').getByText('Deep')").first().waitFor();
+  });
+  it('cleans every level, follows no link and loads nothing', async () => {
+    await open();
+    await paste(NESTED);
+    await preview().frameLocator('[title="Inner"]').getByText('Framed').waitFor();
+    expect(await page.locator('#page-note').textContent()).toMatch(/Removed for safety: .*<script>.*One iframe is empty here/);
+    await preview().frameLocator('[title="Inner"]').getByRole('link', { name: 'Out' }).click();
+    await preview().frameLocator('[title="Inner"]').getByText('Framed').waitFor();
+    for (const frame of page.frames()) {
+      expect(await frame.evaluate(() => [document.scripts.length, document.querySelectorAll('[onclick], [onerror]').length]).catch(() => [0, 0])).toEqual(frame === page.mainFrame() ? expect.anything() : [0, 0]);
+    }
+    expect(await page.evaluate(() => 'ran' in window)).toBe(false);
+  });
+  it('opens a changed page with the target marked inside', async () => {
+    await open();
+    await paste(NESTED);
+    await preview().frameLocator('[title="Inner"]').getByRole('button', { name: 'In frame' }).click();
+    await results();
+    const first = page.locator('.locators > li').last();
+    await first.locator('summary').click();
+    await first.getByRole('button', { name: 'See page' }).first().click();
+    await page.frameLocator('#replay-frame').frameLocator('[title], iframe').first().locator('[data-shakedown-mark="target"]').waitFor();
+  });
+  it('has a script that saves a page with its shadow roots and iframes', async () => {
+    const html = readFileSync(join(root, 'examples/help-desk.html'), 'utf8');
+    await page.setContent(html);
+    await page.addScriptTag({ path: join(root, 'docs/save-page.js') });
+    await page.frameLocator('iframe').getByRole('button').first().waitFor();
+    const saved = await page.evaluate(() => (window as any).savePage() as string);
+    expect(await page.locator('iframe').count()).toBe(1);
+    const parse = (text: string) => new JSDOM(text).window.document;
+    const doc = openPage(parse(saved), parse);
+    const find = (locator: string) => new Resolver(doc).find(parseLocator(locator)).length;
+    expect([find("getByTestId('reply')"), find("frameLocator('iframe').getByLabel('Card number')")]).toEqual([2, 1]);
+  });
+  it('carries a target inside a shadow root in a link', async () => {
+    await open();
+    await paste(NESTED);
+    await preview().getByRole('button', { name: 'In shadow' }).click();
+    await results();
+    await page.getByRole('button', { name: 'Copy link to this test' }).click();
+    await page.getByText(/^Link copied/).waitFor();
+    await page.goto('about:blank');
+    await page.goto(await context.newPage().then(async (other) => { await other.goto(base); await other.bringToFront(); return other.evaluate(() => navigator.clipboard.readText()); }));
+    await row("getByTestId('in-shadow')").first().waitFor();
   });
 });
 

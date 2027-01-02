@@ -48,6 +48,7 @@
     "test": "vitest run",
     "test:browser": "vitest run --config vitest.browser.config.ts",
     "compare": "npm run build && node scripts/compare-with-playwright.mjs",
+    "test:cypress": "npm run build && npm ci --prefix test/cypress && node test/cypress/generate.mjs && npm run --prefix test/cypress test",
     "dev": "vite web",
     "build:web": "vite build web",
     "prepare": "npm run build"

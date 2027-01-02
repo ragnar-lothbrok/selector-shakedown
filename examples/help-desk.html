@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Help desk</title>
+  <style>
+    body { font: 16px/1.5 system-ui, sans-serif; margin: 20px; color: #20302b; }
+    iframe { width: 100%; height: 260px; border: 1px solid #c8d2cd; }
+  </style>
+</head>
+<body>
+  <header><h1>Allotment help desk</h1></header>
+  <main>
+    <p>Two parts of this page are pages of their own: the ticket cards use shadow DOM, and the payment form is an iframe.</p>
+    <section aria-label="Open tickets">
+      <ticket-card id="ticket-field-90817">
+        <template shadowrootmode="open">
+          <style>article { border: 1px solid #c8d2cd; padding: 10px 14px; margin: 10px 0; }</style>
+          <article class="card css-4k2m9x"><h2><slot name="title">Ticket</slot></h2><slot></slot><div class="actions"><button type="button" class="btn css-9a7b2c" data-testid="reply">Reply</button><button type="button" class="btn css-9a7b2c">Close</button></div></article>
+        </template>
+        <span slot="title">Water tap leaks</span>
+        <p>Plot 14, by the shed.</p>
+      </ticket-card>
+      <ticket-card id="ticket-field-90818">
+        <template shadowrootmode="open">
+          <style>article { border: 1px solid #c8d2cd; padding: 10px 14px; margin: 10px 0; }</style>
+          <article class="card css-4k2m9x"><h2><slot name="title">Ticket</slot></h2><slot></slot><div class="actions"><button type="button" class="btn css-9a7b2c" data-testid="reply">Reply</button><button type="button" class="btn css-9a7b2c">Close</button></div></article>
+        </template>
+        <span slot="title">Gate key lost</span>
+        <p>Plot 3. A spare is needed.</p>
+      </ticket-card>
+    </section>
+    <iframe title="Plot fee" name="fee" srcdoc="<!doctype html><html lang='en'><head><title>Plot fee</title><style>body { font: 16px/1.5 system-ui, sans-serif; margin: 14px 18px; color: #20302b }</style></head><body><form aria-label='Plot fee'><p><label for='card'>Card number</label> <input id='card' name='card' autocomplete='off'></p><p><label for='name'>Name on card</label> <input id='name' name='name'></p><p><button type='submit' class='pay css-3x9k2p'>Pay plot fee</button> <button type='button'>Cancel</button></p></form></body></html>"></iframe>
+  </main>
+</body>
+</html>

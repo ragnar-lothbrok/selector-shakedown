@@ -1,3 +1,5 @@
+import { containerOf, frameDocument, frameOf, isShadowRoot } from './tree.js';
+
 /*
  * Small DOM helpers.
  *
@@ -10,8 +12,9 @@ export function normalise(text: string | null | undefined): string {
   return (text ?? '').replace(/\u200b/g, '').replace(/\s+/g, ' ').trim();
 }
 
-export function tagOf(el: Element): string {
-  return el.localName.toLowerCase();
+/** Tag name in lower case. A shadow root, which has none, gives #shadow-root. */
+export function tagOf(el: Element | ShadowRoot): string {
+  return 'localName' in el ? el.localName.toLowerCase() : '#shadow-root';
 }
 
 export function childElements(el: Node): Element[] {
@@ -23,13 +26,17 @@ export function parentOf(el: Node): Element | null {
   return parent && parent.nodeType === 1 ? (parent as Element) : null;
 }
 
-/** The element and its ancestors, nearest first, stopping before <body>. */
+/**
+ * The element and its ancestors, nearest first, without <body> and <html>.
+ * It goes on from a shadow root to its host and from a framed page to its iframe.
+ */
 export function chainOf(el: Element): Element[] {
   const chain: Element[] = [];
   let current: Element | null = el;
-  while (current && !['body', 'html'].includes(tagOf(current))) {
-    chain.push(current);
-    current = parentOf(current);
+  while (current) {
+    if (!['body', 'html'].includes(tagOf(current))) chain.push(current);
+    const container = containerOf(current);
+    current = isShadowRoot(container) ? container.host : (container ?? frameOf(current.ownerDocument));
   }
   return chain;
 }
@@ -38,27 +45,38 @@ export function classesOf(el: Element): string[] {
   return (el.getAttribute('class') ?? '').split(/\s+/).filter(Boolean);
 }
 
-/** Position of an element as child indexes from the document element. */
+/** Steps in a path that are not child indexes. */
+const INTO_SHADOW = -1;
+const INTO_FRAME = -2;
+
+/** Position of an element as child indexes from the document element, with a step for each shadow root or iframe entered. */
 export function pathTo(el: Element): number[] {
   const path: number[] = [];
   let current: Element = el;
-  for (let parent = parentOf(current); parent; parent = parentOf(current)) {
-    path.unshift(childElements(parent).indexOf(current));
-    current = parent;
+  for (;;) {
+    const container = containerOf(current);
+    const frame = container ? null : frameOf(current.ownerDocument);
+    if (container) path.unshift(childElements(container).indexOf(current));
+    if (isShadowRoot(container)) path.unshift(INTO_SHADOW);
+    if (frame) path.unshift(INTO_FRAME);
+    const next = isShadowRoot(container) ? container.host : (container ?? frame);
+    if (!next) return path;
+    current = next;
   }
-  return path;
 }
 
 export function elementAt(doc: Document, path: readonly number[]): Element | null {
-  let current: Element | undefined = doc.documentElement;
-  for (const index of path) {
+  let current: Element | ShadowRoot | null | undefined = doc.documentElement;
+  for (const step of path) {
     if (!current) return null;
-    current = childElements(current)[index];
+    if (step >= 0) current = childElements(current)[step];
+    else if (isShadowRoot(current)) return null;
+    else current = step === INTO_SHADOW ? current.shadowRoot : step === INTO_FRAME ? frameDocument(current)?.documentElement : null;
   }
-  return current ?? null;
+  return current && !isShadowRoot(current) ? current : null;
 }
 
-/** Text nodes with visible words, skipping scripts and styles. */
+/** Text nodes with visible words, skipping scripts and styles. Shadow roots are included, iframes are not. */
 export function textNodesIn(root: Element): Text[] {
   const out: Text[] = [];
   const walk = (node: Node) => {
@@ -69,6 +87,7 @@ export function textNodesIn(root: Element): Text[] {
     if (node.nodeType !== 1) return;
     if (['script', 'style', 'noscript', 'template'].includes(tagOf(node as Element))) return;
     node.childNodes.forEach(walk);
+    (node as Element).shadowRoot?.childNodes.forEach(walk);
   };
   walk(root);
   return out;
