@@ -3,6 +3,8 @@
  * which browsers keep to themselves: it is not sent to the server.
  */
 
+import { MAX_RUNS } from '../src/engine/index.js';
+
 export const SHARE_PREFIX = '#s=';
 /** Longer links get cut off by chat and mail tools, so none is made. */
 export const MAX_LINK = 60_000;
@@ -24,6 +26,10 @@ export interface SharedTest {
   locators: string;
   /** The user's own change rules, as they typed them. */
   rules: string;
+  /** Whether suggested locators are tested too. */
+  generate: boolean;
+  /** Ids of the built-in changes that are switched off. */
+  off: string[];
 }
 
 function toBase64Url(bytes: Uint8Array): string {
@@ -98,13 +104,15 @@ export async function decodeTest(text: string): Promise<SharedTest> {
     throw new ShareError('This link is damaged.');
   }
   if (typeof raw !== 'object' || raw === null) throw new ShareError('This link is damaged.');
-  const { v, sample, html, target, seed, runs, testId, locators, rules } = raw as Record<string, unknown>;
+  // Links made before these two settings existed do not have them.
+  const { v, sample, html, target, seed, runs, testId, locators, rules, generate = true, off = [] } = raw as Record<string, unknown>;
   if (v !== 1) throw new ShareError('This link was made by a newer version of the tool.');
   const ok =
     (sample === null || isText(sample, 40)) && isText(html, MAX_HTML) && isText(seed, 200) && isText(testId, 100) &&
     isText(locators, 20_000) && isText(rules, 50_000) &&
-    typeof runs === 'number' && Number.isInteger(runs) && runs >= 1 && runs <= 200 &&
+    typeof runs === 'number' && Number.isInteger(runs) && runs >= 1 && runs <= MAX_RUNS &&
+    typeof generate === 'boolean' && Array.isArray(off) && off.length <= 50 && off.every((id) => isText(id, 40)) &&
     (target === null || (Array.isArray(target) && target.length <= 500 && target.every((n) => Number.isInteger(n) && n >= 0)));
   if (!ok) throw new ShareError('This link is damaged.');
-  return { sample, html, target, seed, runs, testId, locators, rules } as SharedTest;
+  return { sample, html, target, seed, runs, testId, locators, rules, generate, off } as SharedTest;
 }

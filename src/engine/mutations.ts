@@ -351,19 +351,20 @@ const SINGLE: readonly Mutation[] = [
   removeAttribute,
 ];
 
-const several: Mutation = {
+/** Three changes in one go. Rules of the user's own join the mix when there are any. */
+export const combineMutations = (extra: readonly Mutation[] = []): Mutation => ({
   id: 'combined',
   label: 'Several at once',
   description: 'Three of the changes above in one go, closer to a real release.',
   apply(context) {
     const changes: string[] = [];
-    for (const mutation of context.rng.shuffle(SINGLE)) {
+    for (const mutation of context.rng.shuffle([...SINGLE, ...extra])) {
       const change = mutation.apply(context);
       if (change) changes.push(change);
       if (changes.length === 3) break;
     }
     return changes.length ? changes.join('. ') : null;
   },
-};
+});
 
-export const MUTATIONS: readonly Mutation[] = [...SINGLE, several];
+export const MUTATIONS: readonly Mutation[] = [...SINGLE, combineMutations()];

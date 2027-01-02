@@ -1,0 +1,3 @@
+User-agent: *
+Allow: /
+Sitemap: https://ragnar-lothbrok.github.io/selector-shakedown/sitemap.xml

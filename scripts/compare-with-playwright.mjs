@@ -1,9 +1,7 @@
 /*
  * Checks this project's locator matching against real Playwright.
  *
- *   npm run build
- *   npm install --no-save playwright-core
- *   node scripts/compare-with-playwright.mjs
+ *   npm run compare
  *
  * Needs Google Chrome. Every changed page is loaded in the browser, and both
  * sides must return the same elements for every locator.

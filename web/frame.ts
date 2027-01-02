@@ -38,7 +38,12 @@ const MARKS = `
   [data-shakedown-mark="found"] { outline: 3px dashed #d8340f !important; outline-offset: 2px !important; }
   [data-shakedown-hover] { outline: 2px solid #c98b14 !important; outline-offset: 1px !important; }`;
 
-/** A sandboxed frame without scripts that shows a copy of a page. */
+/**
+ * A sandboxed frame without scripts that shows a copy of a page. The sandbox
+ * grants allow-same-origin and nothing else: this page needs it to fill the
+ * frame and to read clicks. It is safe only because scripts stay off, so never
+ * add allow-scripts next to it.
+ */
 export class PageFrame {
   private ready: Promise<Document>;
 

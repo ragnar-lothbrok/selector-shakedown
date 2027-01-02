@@ -20,11 +20,12 @@ npm install
 
 ## Checks
 
-Run these before you open a pull request. CI runs the same ones on Node 22 and 24.
+Run these before you open a pull request. CI runs the same ones, on Node 22 and 24, and the Chrome ones on Node 24.
 
 ```bash
 npm run typecheck   # strict TypeScript over src/, web/ and test/
 npm test            # all unit tests
+npm run test:browser  # the built web page in Chrome; needs Google Chrome
 npm run build:web   # the web page and documentation build
 ```
 
@@ -46,14 +47,13 @@ What each test file covers:
 | `test/rules.test.ts` | Change rules: what each action does, every refusal, and rules inside a run |
 | `test/config.test.ts` | `--rules` and `--config`: output, exit codes, and every mistake in a file that must be refused |
 | `test/web.test.ts` | The parts of the web page that run without a browser: packing a test into a link and reading an opened file |
-| `test/docs.test.ts` | That `docs/` mentions every option, export, kind of change and report field |
+| `test/browser/page.browser.ts` | The built web page in real Chrome: loading a page, settings, links, layout on a phone, and that the snippets find the target |
+| `test/docs.test.ts` | That `docs/` mentions every option, export, kind of change and report field, and that the data model diagram names every field |
 
 If you change how locators are matched, also run the comparison against real Playwright. It loads changed pages in Chrome and must report 0 differences.
 
 ```bash
-npm run build
-npm install --no-save playwright-core
-node scripts/compare-with-playwright.mjs
+npm run compare
 ```
 
 If the number of comparisons changes, update it in `README.md` and `docs/how-it-works.html`.

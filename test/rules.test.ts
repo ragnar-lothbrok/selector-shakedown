@@ -143,6 +143,14 @@ describe('change rules in a run', () => {
     expect(byText['#add-to-cart']).toMatchObject({ survived: 4, trials: 4 });
     expect(report.trials.length).toBe(without.trials.length + 4);
   });
+  it('join the mix of "several at once", and leave it as it was without rules', () => {
+    const doc = example('product-page');
+    const target = one(doc, '#add-to-cart');
+    const changes = (extra: Mutation[]) =>
+      shakedown(doc, target, { runs: 30, mutations: ['combined'], generate: false, locators: ['#add-to-cart'], extraMutations: extra }).trials.map((t) => t.change);
+    expect(changes(rules()).some((change) => change.includes('data-testid renamed to data-qa'))).toBe(true);
+    expect(changes([]).some((change) => change.includes('data-qa'))).toBe(false);
+  });
   it('can be picked by id, alone', () => {
     const doc = example('product-page');
     const report = shakedown(doc, one(doc, '#add-to-cart'), { runs: 2, mutations: ['test-id-renamed'], extraMutations: rules() });

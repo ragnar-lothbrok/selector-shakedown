@@ -16,6 +16,8 @@ const test: SharedTest = {
   testId: 'data-qa',
   locators: "#order\ngetByRole('button', { name: 'Order' })",
   rules: '[{ "id": "a", "steps": [{ "action": "wrap", "where": "button" }] }]',
+  generate: false,
+  off: ['wrap', 'combined'],
 };
 
 describe('link to a test', () => {
@@ -64,6 +66,7 @@ describe('link to a test', () => {
     ['runs as text', () => pack({ v: 1, ...test, runs: '12' })],
     ['runs above the limit', () => pack({ v: 1, ...test, runs: 100_000 })],
     ['a target that is not a list of positions', () => pack({ v: 1, ...test, target: [1, -1] })],
+    ['switched-off changes that are not a list of ids', () => pack({ v: 1, ...test, off: [1] })],
     ['a target given as text', () => pack({ v: 1, ...test, target: '#order' })],
     ['a seed of absurd length', () => pack({ v: 1, ...test, seed: 's'.repeat(500) })],
   ];
@@ -72,6 +75,11 @@ describe('link to a test', () => {
       await expect(decodeTest(await make())).rejects.toThrow(ShareError);
     });
   }
+  it('opens a link made before the newest settings existed', async () => {
+    const { generate, off, ...older } = test;
+    expect(await decodeTest(await pack({ v: 1, ...older }))).toEqual({ ...older, generate: true, off: [] });
+    expect([generate, off]).not.toEqual([true, []]);
+  });
   it('says so when the link comes from a newer version', async () => {
     await expect(decodeTest(await pack({ ...test, v: 2 }))).rejects.toThrow(/newer version/);
   });

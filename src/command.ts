@@ -3,7 +3,7 @@ import { dirname, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import { JSDOM } from 'jsdom';
 import {
-  DEFAULT_RUNS, DEFAULT_SEED, MUTATIONS, Resolver, RuleError, exportSnippets, parseLocator, parseRules, shakedown,
+  DEFAULT_RUNS, DEFAULT_SEED, MAX_RUNS, MUTATIONS, Resolver, RuleError, exportSnippets, parseLocator, parseRules, shakedown,
   type LocatorReport, type Mutation, type Report, type Snippets,
 } from './engine/index.js';
 
@@ -21,9 +21,9 @@ The target is the element you mean. Without --target it is whatever the first
 Options
   -t, --target <locator>      Locator that finds the target on the original page
   -s, --selector <locator>    Locator to test; repeat for more
-  -f, --selectors <file>      File with one locator per line (# starts a comment)
+  -f, --selectors <file>      File with one locator per line ("# " starts a comment)
       --no-generate           Test only your locators
-      --runs <n>              Trials per mutation type (default ${DEFAULT_RUNS})
+      --runs <n>              Trials per mutation type, up to ${MAX_RUNS} (default ${DEFAULT_RUNS})
       --seed <text>           Seed (default "${DEFAULT_SEED}")
       --mutation <id>         Use only this mutation type; repeat for more
       --rules <file>          JSON file with change rules of your own, tested as well
@@ -35,12 +35,16 @@ Options
       --fail-on-wrong         Exit 1 if one of your locators finds a wrong element
   -c, --config <file>         JSON file that lists several targets; one summary
                               and one exit code for all of them
+  -v, --version               Show the version
   -h, --help                  Show this help
 
 Mutation types
 ${MUTATIONS.map((m) => `  ${m.id.padEnd(18)}${m.label}`).join('\n')}
 
 Exit codes: 0 done, 1 a check failed, 2 bad input`;
+
+/** "# note" is a comment in a locator file. "#save" is a locator. */
+const COMMENT = /^#(\s|#|$)/;
 
 class InputError extends Error {}
 
@@ -71,6 +75,7 @@ function readOptions(args: string[]) {
       snippets: { type: 'boolean' },
       'min-survival': { type: 'string' },
       'fail-on-wrong': { type: 'boolean' },
+      version: { type: 'boolean', short: 'v' },
       help: { type: 'boolean', short: 'h' },
     },
   });
@@ -144,18 +149,22 @@ interface Job {
 }
 
 function checkNumbers(job: Pick<Job, 'runs' | 'minimum' | 'testId'>, names: { runs: string; minimum: string; testId: string }) {
-  if (!Number.isInteger(job.runs) || job.runs < 1 || job.runs > 1000) throw new InputError(`${names.runs} must be a whole number from 1 to 1000`);
+  if (!Number.isInteger(job.runs) || job.runs < 1 || job.runs > MAX_RUNS) throw new InputError(`${names.runs} must be a whole number from 1 to ${MAX_RUNS}`);
   if (job.minimum !== null && !(job.minimum >= 0 && job.minimum <= 100)) throw new InputError(`${names.minimum} must be from 0 to 100`);
   if (job.testId !== undefined && !/^[a-zA-Z_][\w-]*$/.test(job.testId)) throw new InputError(`${names.testId} must be an attribute name`);
 }
 
-function readJson(file: string, what: string): unknown {
-  let text: string;
+/** Some editors start a file with a byte order mark, which would break JSON and the first locator. */
+function readText(file: string, what: string): string {
   try {
-    text = readFileSync(file, 'utf8');
+    return readFileSync(file === '-' ? 0 : file, 'utf8').replace(/^\uFEFF/, '');
   } catch {
     throw new InputError(`Cannot read the ${what} ${file}`);
   }
+}
+
+function readJson(file: string, what: string): unknown {
+  const text = readText(file, what);
   try {
     return JSON.parse(text);
   } catch (error) {
@@ -172,13 +181,19 @@ function readRules(input: unknown): Mutation[] {
   }
 }
 
+/** Why one of the user's locators fails the checks, or null when it passes. */
+function failure(r: LocatorReport, { minimum, failOnWrong }: Pick<Job, 'minimum' | 'failOnWrong'>): string | null {
+  if (r.baseline.outcome !== 'survived') return reason(r);
+  // A check that tested nothing must not look like a pass.
+  if (r.trials === 0) return 'not tested, because the chosen changes found nothing to change on this page';
+  const why: string[] = [];
+  if (minimum !== null && r.survived * 100 < minimum * r.trials) why.push(`survived ${r.survived} of ${r.trials}, below ${minimum}%`);
+  if (failOnWrong && r.wrong > 0) why.push(`found the wrong element in ${r.wrong} of ${r.trials}`);
+  return why.length ? why.join(' and ') : null;
+}
+
 function runJob(job: Job) {
-  let html: string;
-  try {
-    html = readFileSync(job.page === '-' ? 0 : job.page, 'utf8');
-  } catch {
-    throw new InputError(`Cannot read the page ${job.page}`);
-  }
+  const html = readText(job.page, 'page');
   // jsdom does not run scripts or load resources unless it is told to.
   const doc = new JSDOM(html).window.document;
   const resolverOptions = job.testId ? { testIdAttribute: job.testId } : {};
@@ -206,9 +221,10 @@ function runJob(job: Job) {
   }
   const snippets = report.recommendation ? exportSnippets(report.recommendation, resolverOptions) : null;
   const own = [...report.tested, ...report.rejected].filter((r) => r.source === 'custom');
-  const failed = own.filter((r) => {
-    if (r.baseline.outcome !== 'survived') return job.minimum !== null || job.failOnWrong;
-    return (job.minimum !== null && r.survived * 100 < job.minimum * r.trials) || (job.failOnWrong && r.wrong > 0);
+  const checking = job.minimum !== null || job.failOnWrong;
+  const failed = own.flatMap((r) => {
+    const why = checking ? failure(r, job) : null;
+    return why ? [{ text: r.text, why }] : [];
   });
   return { report, snippets, failed };
 }
@@ -327,7 +343,7 @@ function executeConfig(file: string, values: ReturnType<typeof readOptions>['val
     }
   });
   const checked = results.reduce((sum, r) => sum + r.job.locators.length, 0);
-  const failures = results.flatMap((r) => r.failed.map((f) => ({ target: r.job.name, locator: f.text })));
+  const failures = results.flatMap((r) => r.failed.map((f) => ({ target: r.job.name, locator: f.text, reason: f.why })));
   const summary = { targets: results.length, locators: checked, failed: failures.length };
 
   if (values.json) {
@@ -350,7 +366,7 @@ function executeConfig(file: string, values: ReturnType<typeof readOptions>['val
     out(`${summary.targets} target${summary.targets === 1 ? '' : 's'}, ${checked} of your locators, ${failures.length} failed a check`);
     out('These rates describe the synthetic changes above, not the odds on a real site.');
   }
-  for (const failure of failures) err(`Check failed: ${failure.target}: ${failure.locator}`);
+  for (const failure of failures) err(`Check failed: ${failure.target}: ${failure.locator}: ${failure.reason}`);
   return failures.length ? 1 : 0;
 }
 
@@ -359,6 +375,11 @@ function execute(args: string[], output: Output): number {
   const { values, positionals } = readOptions(args);
   if (values.help) {
     out(HELP);
+    return 0;
+  }
+  if (values.version) {
+    // package.json sits one folder up from both src/ and dist/.
+    out((JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')) as { version: string }).version);
     return 0;
   }
   if (values.config !== undefined) {
@@ -371,7 +392,7 @@ function execute(args: string[], output: Output): number {
 
   const locators = [...(values.selector ?? [])];
   if (values.selectors) {
-    locators.push(...readFileSync(values.selectors, 'utf8').split(/\r?\n/).map((l) => l.trim()).filter((l) => l && !l.startsWith('#')));
+    locators.push(...readText(values.selectors, 'locator file').split(/\r?\n/).map((l) => l.trim()).filter((l) => l && !COMMENT.test(l)));
   }
   if (!values.target && !locators[0]) throw new InputError('Give --target or at least one --selector.');
   const job: Job = {
@@ -399,7 +420,7 @@ function execute(args: string[], output: Output): number {
     printReport(report, output);
     if (values.snippets && snippets) out(snippetText(snippets));
   }
-  for (const r of failed) err(`Check failed: ${r.text}`);
+  for (const r of failed) err(`Check failed: ${r.text}: ${r.why}`);
   return failed.length ? 1 : 0;
 }
 

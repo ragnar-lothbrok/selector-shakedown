@@ -4,14 +4,31 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self'; img-src 'self' data:">
-<title>Command line · Selector Shakedown</title>
-<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%230b5f52'/%3E%3Cpath d='M9 9h6M9 9v6M23 23h-6M23 23v-6' stroke='white' stroke-width='3' stroke-linecap='round'/%3E%3Ccircle cx='16' cy='16' r='2.6' fill='%23ffb199'/%3E%3C/svg%3E">
+<title>Selector Testing From the Command Line | Shakedown</title>
+<meta name="description" content="Test CSS, XPath and Playwright locators from a terminal or a build. Every option, exit code and config file field, with commands you can copy and run.">
+<link rel="canonical" href="https://ragnar-lothbrok.github.io/selector-shakedown/docs/cli.html">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Selector Shakedown">
+<meta property="og:title" content="Selector Testing From the Command Line | Shakedown">
+<meta property="og:description" content="Test CSS, XPath and Playwright locators from a terminal or a build. Every option, exit code and config file field, with commands you can copy and run.">
+<meta property="og:url" content="https://ragnar-lothbrok.github.io/selector-shakedown/docs/cli.html">
+<meta property="og:image" content="https://ragnar-lothbrok.github.io/selector-shakedown/docs/preview.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="A page bolted to a test rig, with a gauge under it for each kind of change">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="Selector Testing From the Command Line | Shakedown">
+<meta name="twitter:description" content="Test CSS, XPath and Playwright locators from a terminal or a build. Every option, exit code and config file field, with commands you can copy and run.">
+<meta name="twitter:image" content="https://ragnar-lothbrok.github.io/selector-shakedown/docs/preview.png">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='3' fill='%231d5850'/%3E%3Cpath d='M8 15 23 11v-6L8 9z' fill='%23f7f6f0'/%3E%3Cpath d='M4 17h24v3H4z' fill='%23f7f6f0'/%3E%3Cpath d='M6 21h4v7H6zM14 21h4v7h-4z' fill='%234bb7a2'/%3E%3Cpath d='M22 21h4v7h-4z' fill='%23f4694a'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="theme.css">
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
-<header class="site">
-<strong>Selector Shakedown</strong>
+<header class="nameplate">
+<a class="name" href="../">Selector Shakedown</a>
 <nav aria-label="Documentation"><a href="index.html">Overview</a><a href="how-it-works.html">How it works</a><a href="cli.html" aria-current="page">Command line</a><a href="api.html">Module and report format</a><a href="../">Open the tool</a><a href="https://github.com/ragnar-lothbrok/selector-shakedown">Source</a></nav>
+<fieldset class="theme"><legend class="sr">Colours</legend><label><input type="radio" name="theme" id="theme-auto" checked>Auto</label><label><input type="radio" name="theme" id="theme-light">Light</label><label><input type="radio" name="theme" id="theme-dark">Dark</label></fieldset>
 </header>
 <main>
 <h1>Command line</h1>
@@ -39,7 +56,7 @@ selector-shakedown --config &lt;file.json&gt; [--json] [--trials] [--snippets]</
 <tbody>
 <tr><td><code>-t</code>, <code>--target</code> <i>locator</i></td><td>Locator that finds the target on the original page.</td></tr>
 <tr><td><code>-s</code>, <code>--selector</code> <i>locator</i></td><td>A locator of yours to test. Repeat it for more.</td></tr>
-<tr><td><code>-f</code>, <code>--selectors</code> <i>file</i></td><td>A file with one locator per line. Lines that start with <code>#</code> are comments.</td></tr>
+<tr><td><code>-f</code>, <code>--selectors</code> <i>file</i></td><td>A file with one locator per line. A line that starts with <code>#</code> and a space is a comment; <code>#save</code> is a locator.</td></tr>
 <tr><td><code>--no-generate</code></td><td>Test only your locators. Without it, suggested locators are tested too.</td></tr>
 <tr><td><code>--runs</code> <i>n</i></td><td>Trials per kind of change, from 1 to 1000. Default 20.</td></tr>
 <tr><td><code>--seed</code> <i>text</i></td><td>Seed for the random choices. Default <code>shakedown</code>.</td></tr>
@@ -52,16 +69,17 @@ selector-shakedown --config &lt;file.json&gt; [--json] [--trials] [--snippets]</
 <tr><td><code>--min-survival</code> <i>0-100</i></td><td>Exit with 1 if one of your locators survives less often than this percentage.</td></tr>
 <tr><td><code>--fail-on-wrong</code></td><td>Exit with 1 if one of your locators ever finds a wrong element.</td></tr>
 <tr><td><code>-c</code>, <code>--config</code> <i>file</i></td><td>A JSON file that lists <a href="#config">several targets</a>. One summary and one exit code for all of them.</td></tr>
+<tr><td><code>-v</code>, <code>--version</code></td><td>Show the version.</td></tr>
 <tr><td><code>-h</code>, <code>--help</code></td><td>Show the help text.</td></tr>
 </tbody></table></div>
-<p>The two checks, <code>--min-survival</code> and <code>--fail-on-wrong</code>, look only at locators you passed in, so they need at least one <code>--selector</code>. One of your locators that does not find the target alone on the original page also fails the check.</p>
+<p>The two checks, <code>--min-survival</code> and <code>--fail-on-wrong</code>, look only at locators you passed in, so they need at least one <code>--selector</code>. One of your locators that does not find the target alone on the original page also fails the check, and so does one that could not be tested because the chosen changes found nothing to change.</p>
 
 <h2>Exit codes</h2>
 <div class="scroll"><table>
 <thead><tr><th>Code</th><th>Meaning</th></tr></thead>
 <tbody>
 <tr><td><code>0</code></td><td>Done. Any checks you asked for passed.</td></tr>
-<tr><td><code>1</code></td><td>A check you asked for failed. The failing locators are named on standard error.</td></tr>
+<tr><td><code>1</code></td><td>A check you asked for failed. The failing locators are named on standard error, each with the reason.</td></tr>
 <tr><td><code>2</code></td><td>Bad input: a missing file, an unknown option, a target that matches no element or several, or a config or rules file with a mistake in it.</td></tr>
 </tbody></table></div>
 
@@ -130,17 +148,17 @@ Trials  213 changed copies of the page (seed &quot;shakedown&quot;, 20 per mutat
 Skipped card-wrapper: nothing on this page to change
 
     SURVIVED  WRONG  AMBIGUOUS  NOTHING  LOCATOR
-192/213  90%      0          0       21  getByRole(&#x27;button&#x27;, { name: &#x27;Add to cart&#x27; })  (yours)
-165/213  77%      0          0       48  getByTestId(&#x27;add-to-cart&#x27;)  (yours)
+188/213  88%      0          0       25  getByRole(&#x27;button&#x27;, { name: &#x27;Add to cart&#x27; })  (yours)
+159/213  75%      0          0       54  getByTestId(&#x27;add-to-cart&#x27;)  (yours)
 ...
 === Second card on the listing
 ...
     SURVIVED  WRONG  AMBIGUOUS  NOTHING  LOCATOR
-185/239  77%     34          0       20  li:nth-child(2) button  (yours)
+183/239  77%     30          0       26  li:nth-child(2) button  (yours)
 
 3 targets, 4 of your locators, 1 failed a check
 These rates describe the synthetic changes above, not the odds on a real site.
-Check failed: Second card on the listing: li:nth-child(2) button</code></pre>
+Check failed: Second card on the listing: li:nth-child(2) button: survived 183 of 239, below 80% and found the wrong element in 30 of 239</code></pre>
 <p>The file is JSON. Paths in it are read from the folder the file is in. A name that is not listed below is refused, so a typing mistake cannot switch a check off without anyone noticing.</p>
 <h3>Settings for every target</h3>
 <p>These go at the top of the file. A target can repeat any of them to use its own value.</p>

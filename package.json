@@ -1,7 +1,21 @@
 {
   "name": "selector-shakedown",
   "version": "0.1.0",
-  "description": "Stress test CSS, XPath and Playwright locators against repeatable page changes, and see which ones quietly pick the wrong element.",
+  "description": "Stress test CSS, XPath and Playwright selectors: see which survive page changes, which break, and which quietly click the wrong element.",
+  "keywords": [
+    "selector",
+    "css-selector",
+    "xpath",
+    "playwright",
+    "cypress",
+    "locator",
+    "flaky-tests",
+    "test-automation",
+    "e2e-testing",
+    "browser-testing",
+    "dom",
+    "testing-tools"
+  ],
   "license": "MIT",
   "author": "Raghunandan Gupta",
   "repository": {
@@ -32,6 +46,8 @@
     "build": "tsc -p tsconfig.build.json",
     "typecheck": "tsc -p tsconfig.json",
     "test": "vitest run",
+    "test:browser": "vitest run --config vitest.browser.config.ts",
+    "compare": "npm run build && node scripts/compare-with-playwright.mjs",
     "dev": "vite web",
     "build:web": "vite build web",
     "prepare": "npm run build"
@@ -44,6 +60,7 @@
     "@types/jsdom": "^30.0.0",
     "@types/node": "^26.6.12",
     "dompurify": "^3.5.2",
+    "playwright-core": "^1.66.1",
     "typescript": "^7.1.2",
     "vite": "^8.4.6",
     "vitest": "^5.1.2"

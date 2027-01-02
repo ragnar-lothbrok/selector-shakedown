@@ -1,5 +1,6 @@
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterAll, describe, expect, it } from 'vitest';
@@ -17,6 +18,11 @@ function run(...args: string[]) {
   });
   return { status, stdout, stderr };
 }
+
+const folder = mkdtempSync(join(tmpdir(), 'shakedown-cli-'));
+afterAll(() => rmSync(folder, { recursive: true, force: true }));
+const rulesFile = join(folder, 'rules.json');
+writeFileSync(rulesFile, JSON.stringify([{ id: 'quiet', steps: [{ action: 'remove-attribute', name: 'data-nope' }] }]));
 
 describe('cli', () => {
   it('prints a table', () => {
@@ -38,7 +44,34 @@ describe('cli', () => {
     expect(run(...args, '--min-survival', '99').status).toBe(1);
     expect(run(...args, '--min-survival', '1').status).toBe(0);
   });
+  it('does not pass a check when no trial ran', () => {
+    const args = ['examples/signup-form.html', '-s', 'h1', '--no-generate', '--runs', '3', '--mutation', 'quiet', '--rules', rulesFile];
+    expect(run(...args)).toMatchObject({ status: 0, stderr: '' }); // no check asked for
+    for (const check of [['--min-survival', '1'], ['--fail-on-wrong']]) {
+      expect(run(...args, ...check)).toMatchObject({ status: 1, stderr: 'Check failed: h1: not tested, because the chosen changes found nothing to change on this page\n' });
+    }
+  });
+  it('says why a check failed', () => {
+    const result = run('examples/shop-listing.html', '-s', 'li:nth-child(2) button', '--runs', '5', '--min-survival', '99', '--fail-on-wrong');
+    expect(result.stderr).toMatch(/^Check failed: li:nth-child\(2\) button: survived \d+ of 45, below 99% and found the wrong element in \d+ of 45\n$/);
+  });
+  it('reads a locator file with comments, blank lines and a byte order mark', () => {
+    const file = join(folder, 'locators.txt');
+    // "#add-to-cart" is an id selector, not a comment.
+    writeFileSync(file, '\uFEFF#add-to-cart\r\n\n# a comment\n#\n## another\n.main-action\n');
+    const report = JSON.parse(run('examples/product-page.html', '-f', file, '--no-generate', '--runs', '1', '--json').stdout);
+    expect(report.tested.map((r: { text: string }) => r.text).sort()).toEqual(['#add-to-cart', '.main-action']);
+    expect(run('examples/product-page.html', '-f', join(folder, 'nope.txt'))).toMatchObject({ status: 2, stderr: expect.stringContaining('Cannot read the locator file') });
+  });
+  it('prints snippets, the version and the help', () => {
+    expect(run('examples/product-page.html', '-t', '#add-to-cart', '--runs', '2', '--snippets').stdout).toMatch(/--- Playwright[^]*--- Cypress[^]*--- Plain JS/);
+    expect(run('--version').stdout).toBe(`${JSON.parse(readFileSync(join(root, 'package.json'), 'utf8')).version}\n`);
+    expect(run('-h').stdout).toContain('Usage');
+  });
   it('explains bad input with exit code 2', () => {
+    expect(run('examples/shop-listing.html', '-t', 'h1', '--runs', '1001').stderr).toContain('from 1 to 1000');
+    expect(run('examples/shop-listing.html', '-t', 'h1', '--fail-on-wrong').stderr).toContain('give at least one --selector');
+    expect(run('examples/shop-listing.html', 'li', '-t', 'h1').stderr).toContain('Put quotes around locators');
     expect(run('examples/shop-listing.html', '-t', '.btn')).toMatchObject({ status: 2, stderr: expect.stringContaining('matches 4') });
     expect(run('nope.html', '-t', 'p').status).toBe(2);
     expect(run().status).toBe(2);

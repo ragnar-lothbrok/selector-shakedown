@@ -68,18 +68,18 @@ describe('config file with several targets', () => {
   it('exits with 1 and names the target and locator when a check fails', () => {
     const result = run('--config', config({ runs: 5, failOnWrong: true, targets: [good, risky] }));
     expect(result.status).toBe(1);
-    expect(result.stderr).toBe('Check failed: Second card: li:nth-child(2) button\n');
+    expect(result.stderr).toMatch(/^Check failed: Second card: li:nth-child\(2\) button: found the wrong element in \d+ of \d+\n$/);
     expect(result.stdout).toContain('1 failed a check');
   });
   it('lets one target set its own limits', () => {
     const strict = config({ runs: 5, minSurvival: 100, targets: [good, { ...risky, minSurvival: 1 }] });
     expect(run('--config', strict).status).toBe(1); // #add-to-cart does not survive everything
     const loose = config({ runs: 5, minSurvival: 1, targets: [good, { ...risky, failOnWrong: true }] });
-    expect(run('--config', loose).stderr).toBe('Check failed: Second card: li:nth-child(2) button\n');
+    expect(run('--config', loose).stderr).toMatch(/^Check failed: Second card: li:nth-child\(2\) button: found the wrong element in \d+ of \d+\n$/);
   });
   it('fails a locator that does not find the target on the original page', () => {
     const result = run('--config', config({ runs: 2, minSurvival: 1, targets: [{ ...good, selectors: ['#add-to-cart', '.nope'] }] }));
-    expect(result).toMatchObject({ status: 1, stderr: 'Check failed: Add to cart: .nope\n' });
+    expect(result).toMatchObject({ status: 1, stderr: 'Check failed: Add to cart: .nope: finds nothing on the original page\n' });
   });
   it('tests only your locators unless "generate" is on', () => {
     const off = JSON.parse(run('--config', config({ runs: 1, targets: [good] }), '--json').stdout);
@@ -91,7 +91,7 @@ describe('config file with several targets', () => {
     const result = run('--config', config({ runs: 5, failOnWrong: true, targets: [good, risky] }), '--json', '--snippets', '--trials');
     const output = JSON.parse(result.stdout);
     expect(output.summary).toEqual({ targets: 2, locators: 2, failed: 1 });
-    expect(output.failures).toEqual([{ target: 'Second card', locator: 'li:nth-child(2) button' }]);
+    expect(output.failures).toEqual([{ target: 'Second card', locator: 'li:nth-child(2) button', reason: expect.stringMatching(/^found the wrong element in \d+ of \d+$/) }]);
     expect(output.targets.map((t: { name: string; passed: boolean }) => [t.name, t.passed])).toEqual([['Add to cart', true], ['Second card', false]]);
     expect(output.targets[0].report.snippets.playwright).toContain('#add-to-cart');
     expect(output.targets[0].report.trials.length).toBeGreaterThan(5);
@@ -102,12 +102,19 @@ describe('config file with several targets', () => {
     expect(result.status).toBe(1);
     expect(result.stdout).toContain('3 targets, 4 of your locators, 1 failed a check');
     expect(result.stdout).toContain('Skipped button-copy');
-    expect(result.stderr).toBe('Check failed: Second card on the listing: li:nth-child(2) button\n');
+    expect(result.stderr).toMatch(/^Check failed: Second card on the listing: li:nth-child\(2\) button: survived \d+ of \d+, below 80% and found the wrong element in \d+ of \d+\n$/);
   });
   it('takes rules written in the config file itself', () => {
     const rules = [{ id: 'no-ids', steps: [{ action: 'remove-attribute', name: 'id' }] }];
     const result = run('--config', config({ runs: 1, mutations: ['no-ids'], minSurvival: 50, rules, targets: [good] }));
-    expect(result).toMatchObject({ status: 1, stderr: 'Check failed: Add to cart: #add-to-cart\n' });
+    expect(result).toMatchObject({ status: 1, stderr: 'Check failed: Add to cart: #add-to-cart: survived 0 of 1, below 50%\n' });
+  });
+  it('fails a target where the chosen changes had nothing to change', () => {
+    const file = config({ runs: 2, mutations: ['quiet'], rules: [{ id: 'quiet', steps: [{ action: 'remove-attribute', name: 'data-nope' }] }], failOnWrong: true, targets: [good] });
+    expect(run('--config', file)).toMatchObject({ status: 1, stderr: expect.stringContaining('#add-to-cart: not tested, because') });
+  });
+  it('accepts a file that starts with a byte order mark', () => {
+    expect(run('--config', config(`\uFEFF${JSON.stringify({ runs: 1, targets: [good] })}`)).status).toBe(0);
   });
   it('gives the same output for the same file', () => {
     const file = config({ runs: 3, seed: 'again', targets: [good, risky] });

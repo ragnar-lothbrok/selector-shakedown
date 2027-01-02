@@ -4,14 +4,31 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self'; img-src 'self' data:">
-<title>Module and report format · Selector Shakedown</title>
-<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%230b5f52'/%3E%3Cpath d='M9 9h6M9 9v6M23 23h-6M23 23v-6' stroke='white' stroke-width='3' stroke-linecap='round'/%3E%3Ccircle cx='16' cy='16' r='2.6' fill='%23ffb199'/%3E%3C/svg%3E">
+<title>Selector Testing in Node: Module and JSON | Shakedown</title>
+<meta name="description" content="Use the selector stress test from your own Node or browser script. Functions, options, change rules and every field of the JSON report, with an example.">
+<link rel="canonical" href="https://ragnar-lothbrok.github.io/selector-shakedown/docs/api.html">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Selector Shakedown">
+<meta property="og:title" content="Selector Testing in Node: Module and JSON | Shakedown">
+<meta property="og:description" content="Use the selector stress test from your own Node or browser script. Functions, options, change rules and every field of the JSON report, with an example.">
+<meta property="og:url" content="https://ragnar-lothbrok.github.io/selector-shakedown/docs/api.html">
+<meta property="og:image" content="https://ragnar-lothbrok.github.io/selector-shakedown/docs/preview.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="A page bolted to a test rig, with a gauge under it for each kind of change">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="Selector Testing in Node: Module and JSON | Shakedown">
+<meta name="twitter:description" content="Use the selector stress test from your own Node or browser script. Functions, options, change rules and every field of the JSON report, with an example.">
+<meta name="twitter:image" content="https://ragnar-lothbrok.github.io/selector-shakedown/docs/preview.png">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='3' fill='%231d5850'/%3E%3Cpath d='M8 15 23 11v-6L8 9z' fill='%23f7f6f0'/%3E%3Cpath d='M4 17h24v3H4z' fill='%23f7f6f0'/%3E%3Cpath d='M6 21h4v7H6zM14 21h4v7h-4z' fill='%234bb7a2'/%3E%3Cpath d='M22 21h4v7h-4z' fill='%23f4694a'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="theme.css">
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
-<header class="site">
-<strong>Selector Shakedown</strong>
+<header class="nameplate">
+<a class="name" href="../">Selector Shakedown</a>
 <nav aria-label="Documentation"><a href="index.html">Overview</a><a href="how-it-works.html">How it works</a><a href="cli.html">Command line</a><a href="api.html" aria-current="page">Module and report format</a><a href="../">Open the tool</a><a href="https://github.com/ragnar-lothbrok/selector-shakedown">Source</a></nav>
+<fieldset class="theme"><legend class="sr">Colours</legend><label><input type="radio" name="theme" id="theme-auto" checked>Auto</label><label><input type="radio" name="theme" id="theme-light">Light</label><label><input type="radio" name="theme" id="theme-dark">Dark</label></fieldset>
 </header>
 <main>
 <h1>Module and report format</h1>
@@ -58,6 +75,7 @@ if (report.recommendation) console.log(exportSnippets(report.recommendation).pla
 <tr><td><code>createRng(seed)</code></td><td>The seeded random source used by the changes.</td></tr>
 <tr><td><code>MUTATIONS</code></td><td>The list of changes. Each has <code>id</code>, <code>label</code>, <code>description</code> and <code>apply</code>.</td></tr>
 <tr><td><code>DEFAULT_RUNS</code>, <code>DEFAULT_SEED</code></td><td>20 and <code>"shakedown"</code>.</td></tr>
+<tr><td><code>MAX_RUNS</code></td><td>The command line tool and the web page accept from 1 to 1000 runs. The module itself sets no upper limit.</td></tr>
 </tbody></table></div>
 
 <h2>Options</h2>
@@ -160,7 +178,7 @@ const report = shakedown(doc, target, { extraMutations });</code></pre>
 <thead><tr><th>Field</th><th>Meaning</th></tr></thead>
 <tbody>
 <tr><td><code>summary</code></td><td>Three counts: <code>targets</code>, the <code>locators</code> of yours that were checked, and how many <code>failed</code> a check.</td></tr>
-<tr><td><code>failures</code></td><td>One entry per failed check: the name of the <code>target</code> and the <code>locator</code> as text. Empty when everything passed.</td></tr>
+<tr><td><code>failures</code></td><td>One entry per failed check: the name of the <code>target</code>, the <code>locator</code> as text and the <code>reason</code> in words. Empty when everything passed.</td></tr>
 <tr><td><code>targets</code></td><td>One entry per target, in the order of the file: its <code>name</code>, whether it <code>passed</code>, and its <code>report</code> in the format above.</td></tr>
 </tbody></table></div>
 </main>

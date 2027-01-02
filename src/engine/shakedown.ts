@@ -1,7 +1,7 @@
 import { describeElement, elementAt, pathTo, tagOf } from './dom.js';
 import { generateCandidates } from './generate.js';
 import { formatLocator, parseLocator, type Locator } from './locator.js';
-import { MUTATIONS, type Mutation } from './mutations.js';
+import { MUTATIONS, combineMutations, type Mutation } from './mutations.js';
 import { recommend, type Recommendation } from './recommend.js';
 import { Resolver } from './resolve.js';
 import { createRng } from './rng.js';
@@ -82,6 +82,8 @@ export interface ShakedownOptions {
 }
 
 export const DEFAULT_RUNS = 20;
+/** The most runs the command line tool and the web page accept. */
+export const MAX_RUNS = 1000;
 export const DEFAULT_SEED = 'shakedown';
 
 const emptyTally = (): Tally => ({ survived: 0, missing: 0, wrong: 0, ambiguous: 0, trials: 0 });
@@ -113,7 +115,8 @@ function copyPage(doc: Document, path: readonly number[]): Copy {
 }
 
 function selectMutations(ids: string[] | undefined, extra: readonly Mutation[] = []): readonly Mutation[] {
-  const known = [...MUTATIONS, ...extra];
+  const builtIn = extra.length ? MUTATIONS.map((m) => (m.id === 'combined' ? combineMutations(extra) : m)) : MUTATIONS;
+  const known = [...builtIn, ...extra];
   const double = known.find((m, i) => known.findIndex((other) => other.id === m.id) !== i);
   if (double) throw new Error(`Two mutations share the id "${double.id}"`);
   if (!ids) return known;

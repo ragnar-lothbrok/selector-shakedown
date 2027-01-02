@@ -4,14 +4,31 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self'; img-src 'self' data:">
-<title>Overview · Selector Shakedown</title>
-<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%230b5f52'/%3E%3Cpath d='M9 9h6M9 9v6M23 23h-6M23 23v-6' stroke='white' stroke-width='3' stroke-linecap='round'/%3E%3Ccircle cx='16' cy='16' r='2.6' fill='%23ffb199'/%3E%3C/svg%3E">
+<title>Flaky Selectors: Test Which Survive | Selector Shakedown</title>
+<meta name="description" content="Find out which CSS, XPath and Playwright selectors break when a page changes, and which quietly click the wrong element. Free, and nothing to sign up for.">
+<link rel="canonical" href="https://ragnar-lothbrok.github.io/selector-shakedown/docs/">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Selector Shakedown">
+<meta property="og:title" content="Flaky Selectors: Test Which Survive | Selector Shakedown">
+<meta property="og:description" content="Find out which CSS, XPath and Playwright selectors break when a page changes, and which quietly click the wrong element. Free, and nothing to sign up for.">
+<meta property="og:url" content="https://ragnar-lothbrok.github.io/selector-shakedown/docs/">
+<meta property="og:image" content="https://ragnar-lothbrok.github.io/selector-shakedown/docs/preview.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="A page bolted to a test rig, with a gauge under it for each kind of change">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="Flaky Selectors: Test Which Survive | Selector Shakedown">
+<meta name="twitter:description" content="Find out which CSS, XPath and Playwright selectors break when a page changes, and which quietly click the wrong element. Free, and nothing to sign up for.">
+<meta name="twitter:image" content="https://ragnar-lothbrok.github.io/selector-shakedown/docs/preview.png">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='3' fill='%231d5850'/%3E%3Cpath d='M8 15 23 11v-6L8 9z' fill='%23f7f6f0'/%3E%3Cpath d='M4 17h24v3H4z' fill='%23f7f6f0'/%3E%3Cpath d='M6 21h4v7H6zM14 21h4v7h-4z' fill='%234bb7a2'/%3E%3Cpath d='M22 21h4v7h-4z' fill='%23f4694a'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="theme.css">
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
-<header class="site">
-<strong>Selector Shakedown</strong>
+<header class="nameplate">
+<a class="name" href="../">Selector Shakedown</a>
 <nav aria-label="Documentation"><a href="index.html" aria-current="page">Overview</a><a href="how-it-works.html">How it works</a><a href="cli.html">Command line</a><a href="api.html">Module and report format</a><a href="../">Open the tool</a><a href="https://github.com/ragnar-lothbrok/selector-shakedown">Source</a></nav>
+<fieldset class="theme"><legend class="sr">Colours</legend><label><input type="radio" name="theme" id="theme-auto" checked>Auto</label><label><input type="radio" name="theme" id="theme-light">Light</label><label><input type="radio" name="theme" id="theme-dark">Dark</label></fieldset>
 </header>
 <main>
 <h1>Which of your selectors survive a page change?</h1>
@@ -53,7 +70,8 @@
 <li>It runs every locator on every copy and records the outcome.</li>
 <li>It scores the locators and recommends one.</li>
 </ol>
-<p>One engine does all of this. The <a href="../">web page</a> and the <a href="cli.html">command line tool</a> are two thin front ends on top of it, and you can call the engine from <a href="api.html">your own code</a>. <a href="how-it-works.html">How it works</a> explains the changes and the scoring. The README has the <a href="https://github.com/ragnar-lothbrok/selector-shakedown#architecture-and-design">architecture diagram, the main flows and the data model</a>.</p>
+<p><a href="diagrams/architecture.drawio.svg"><img class="diagram" src="diagrams/architecture.drawio.svg" alt="The web page and the command line tool share one engine. GitHub only serves static files."></a></p>
+<p>One engine does all of this. The <a href="../">web page</a> and the <a href="cli.html">command line tool</a> are two thin front ends on top of it, and you can call the engine from <a href="api.html">your own code</a>. <a href="how-it-works.html">How it works</a> explains the changes and the scoring. The README has the <a href="https://github.com/ragnar-lothbrok/selector-shakedown#how-to-use-it">step by step guide</a> and the <a href="https://github.com/ragnar-lothbrok/selector-shakedown#architecture-and-design">main flows, data model and design decisions</a>.</p>
 
 <h2>What it is not</h2>
 <p class="note">The survival rates describe these made-up changes. They are not a forecast for your site. Use them to compare locators and to see how each one breaks.</p>

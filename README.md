@@ -1,10 +1,10 @@
 # Selector Shakedown
 
-Find out which selectors survive page changes, and which ones quietly pick the wrong element.
-
-Selector Shakedown is a stress test for the selectors in browser tests. It is for people who write or maintain tests with Playwright, Cypress or plain DOM queries. It runs in a browser tab, on the command line, or as a module in your own scripts. There is no server and no account.
+Selector Shakedown is a selector tester for flaky browser tests. It stress tests CSS, XPath and Playwright selectors, and shows which survive page changes, which break, and which quietly click the wrong element. It is for people who write or maintain tests with Playwright, Cypress or plain DOM queries. It runs in a browser tab, on the command line, or as a module in your own scripts. There is no server and no account.
 
 **[Try it in your browser](https://ragnar-lothbrok.github.io/selector-shakedown/)** · [Documentation](https://ragnar-lothbrok.github.io/selector-shakedown/docs/) · [Contributing](CONTRIBUTING.md)
+
+[![The web page: a shop page bolted to a test rig, with a gauge for each kind of change, and the test report next to it](docs/screenshots/tool-light.png)](https://ragnar-lothbrok.github.io/selector-shakedown/)
 
 Plenty of tools will write a selector for you. This one tries to break it. You pick an element, and the tool makes many changed copies of the page: new class hashes, extra wrappers, reordered cards, edited text and so on. In each copy it runs every locator and checks what came back.
 
@@ -24,6 +24,10 @@ $ node dist/cli.js examples/shop-listing.html -s 'li:nth-child(2) button' --no-g
 
 It never fails loudly. In 34 of 180 changed pages it adds a different product to the cart.
 
+## Contents
+
+[Features](#features) · [Requirements](#requirements) · [How to use it](#how-to-use-it) · [Configuration](#configuration) · [Locators it understands](#locators-it-understands) · [What it changes](#what-it-changes) · [Scoring](#how-scoring-works) · [Known limits](#known-limits) · [Architecture and design](#architecture-and-design) · [Development](#development)
+
 ## Features
 
 - Suggests locators for the element you pick: CSS, XPath, and Playwright `getByRole`, `getByLabel`, `getByText` and `getByTestId`. You can add your own.
@@ -40,256 +44,36 @@ It never fails loudly. In 34 of 180 changed pages it adds a different product to
 - Makes a link that carries a whole test (page, target, settings) to someone else.
 - Prints a table or JSON.
 
-## Architecture and design
-
-### Architecture
-
-There is no server and no database. The same engine runs in two places: inside a browser tab, and inside Node on your own machine. GitHub Pages only hands out the static files of the web page.
-
-```mermaid
-flowchart TB
-  subgraph tab["Your browser tab: nothing leaves it"]
-    page["Web page"]
-    frames["Preview frames, sandboxed, no scripts"]
-    engineWeb["Engine"]
-    page -->|"cleaned copy of your HTML"| frames
-    frames -->|"which element you clicked"| page
-    page -->|"page, target, locators, rules"| engineWeb
-    engineWeb -->|"report"| page
-  end
-
-  subgraph local["Your machine or build server"]
-    files["Your files: HTML, locators, rules, config"]
-    cli["Command line tool"]
-    script["Your own script"]
-    jsdom["jsdom"]
-    engineNode["Engine"]
-    files -->|"read only"| cli
-    cli -->|"HTML text"| jsdom
-    jsdom -->|"Document"| cli
-    cli -->|"page, target, locators, rules"| engineNode
-    script -->|"Document and options"| engineNode
-    engineNode -->|"report"| cli
-    engineNode -->|"report"| script
-    cli -->|"table or JSON, exit code"| out["Terminal or build log"]
-  end
-
-  repo["Repository"] -->|"push to main"| actions["GitHub Actions: type check, tests, build"]
-  actions -->|"static files in site/"| pages["GitHub Pages"]
-  pages -->|"web page and docs, download only"| page
-```
-
-- **Web page** (`web/`): the screen. Loads a page you paste, open or drop, lets you click the target, shows the results and the changed pages, and makes a link to a test when you ask for one.
-- **Preview frames** (`web/frame.ts`): two sandboxed frames that show a cleaned copy of your HTML. Scripts cannot run in them and they load nothing from the network.
-- **Engine** (`src/engine/`): everything that matters. Reads locators, matches them, changes copies of the page, counts outcomes, picks a recommendation and writes snippets. It needs a standard `Document` and nothing else.
-- **Command line tool** (`src/command.ts`, entry `src/cli.ts`): reads your files, parses the HTML with jsdom, calls the engine and prints a table or JSON. It writes no files.
-- **jsdom** (a dependency): gives Node a `Document`. It runs no scripts and loads no resources from the page.
-- **Your own script**: any code that imports the engine as a module.
-- **Documentation** (`docs/`): hand-written HTML and CSS, copied next to the built web page.
-- **GitHub Actions** (`.github/workflows/ci.yml`): runs the type check and the tests on Node 22 and 24, builds `site/` and publishes it.
-- **GitHub Pages** (outside the project): serves the static files. The web page sends nothing back to it: its content policy lets it load its own files and allows no other connection.
-- **Playwright comparison** (`scripts/compare-with-playwright.mjs`): a development check that runs the same lookups in real Chrome. It is not part of the tool.
-
-### Main flows
-
-**Click an element in the browser, get a result**
-
-```mermaid
-sequenceDiagram
-  actor User
-  participant Page as Web page
-  participant Frame as Preview frame
-  participant Engine
-  User->>Page: paste HTML, open a file, or pick a sample
-  Page->>Page: clean the HTML and parse it
-  Page->>Frame: show a copy of the page
-  User->>Frame: click an element
-  Frame->>Page: position of the clicked element
-  Page->>Engine: page, target, own locators, own rules, seed, runs
-  Engine->>Engine: suggest locators, keep those that find the target alone
-  loop each kind of change, each run
-    Engine->>Engine: copy the page and find the target in the copy
-    Engine->>Engine: change the copy from the trial seed
-    Engine->>Engine: run every locator, record the outcome
-  end
-  Engine-->>Page: report with recommendation
-  Page-->>User: results, snippets, failures
-  User->>Page: See page, on one failure
-  Page->>Engine: replay that trial from its seed
-  Engine-->>Page: the same changed copy
-  Page->>Frame: show it with the target and the wrong match outlined
-```
-
-**Check a whole suite in a build**
-
-```mermaid
-sequenceDiagram
-  participant Build as Build step
-  participant CLI as Command line tool
-  participant Files as Your files
-  participant Engine
-  Build->>CLI: selector-shakedown --config file.json
-  CLI->>Files: read the config file and the rules
-  CLI->>CLI: refuse unknown fields and bad values, exit 2
-  loop each target in the file
-    CLI->>Files: read the HTML page
-    CLI->>CLI: parse with jsdom, find the target, must be one element
-    CLI->>Engine: page, target, your locators, rules, seed, runs
-    Engine-->>CLI: report
-    CLI->>CLI: compare your locators with minSurvival and failOnWrong
-  end
-  CLI-->>Build: one report per target, one summary
-  CLI-->>Build: exit 0 if all passed, 1 if any check failed
-```
-
-Nothing is printed until every target has run, so bad input never leaves half a report.
-
-### Data model
-
-There is no database. These are the structures the engine works with; the report is what `shakedown` returns and what `--json` prints.
-
-```mermaid
-classDiagram
-  class Report {
-    string seed
-    number runs
-    string target
-    list mutations
-  }
-  class MutationSummary {
-    string id
-    string label
-    string description
-    number trials
-    number skipped
-  }
-  class LocatorReport {
-    string id
-    string text
-    string source
-    Hit baseline
-    number ambiguousFirstWrong
-    number score
-    map byMutation
-  }
-  class Tally {
-    number survived
-    number missing
-    number wrong
-    number ambiguous
-    number trials
-  }
-  class Locator {
-    list steps
-  }
-  class Step {
-    string kind
-  }
-  class Hit {
-    string outcome
-    number matches
-    string found
-  }
-  class Trial {
-    string mutation
-    string seed
-    string change
-    map hits
-  }
-  class Recommendation {
-    LocatorReport primary
-    list fallbacks
-    Tally chain
-  }
-  class Snippets {
-    string playwright
-    string cypress
-    string javascript
-  }
-  class Mutation {
-    string id
-    string label
-    string description
-    apply(context) string
-  }
-  class SharedTest {
-    string sample
-    string html
-    list target
-    string seed
-    number runs
-    string testId
-    string locators
-    string rules
-  }
-  Report "1" *-- "many" MutationSummary : mutations
-  Report "1" *-- "many" LocatorReport : tested and rejected
-  Report "1" *-- "many" Trial : trials
-  Report "1" o-- "0..1" Recommendation : recommendation
-  Tally <|-- LocatorReport
-  LocatorReport "1" *-- "1" Locator : locator
-  Locator "1" *-- "many" Step : steps
-  LocatorReport "1" *-- "1" Hit : baseline
-  LocatorReport "1" *-- "many" Tally : byMutation, one per kind of change
-  Trial "1" *-- "many" Hit : hits, one per tested locator
-  Trial "many" --> "1" Mutation : mutation id
-  Recommendation "1" --> "1..3" LocatorReport : primary and fallbacks
-  Recommendation "1" *-- "1" Tally : chain
-  Recommendation ..> Snippets : exportSnippets
-```
-
-- A `Step` has one of eight kinds: `css`, `xpath`, `role`, `label`, `text`, `testid`, `filter`, `nth`. Each step searches inside the results of the one before.
-- A `Hit` outcome is `survived`, `missing`, `wrong` or `ambiguous`. A baseline can also be `invalid`, with an `error`, when the locator cannot be read.
-- A `Mutation` is one kind of change. Nine are built in; `parseRules` turns your JSON rules into more of them.
-- `SharedTest` is what a link to a test carries. It belongs to the web page (`web/share.ts`), not to the engine.
-
-**Where state is kept**
-
-| Place | What is there | For how long |
-| --- | --- | --- |
-| Memory | The page, the target, the report | Until the tab is closed or the command ends |
-| The link, after `#` | A `SharedTest`, compressed, only when you press "Copy link to this test" | As long as you keep the link. It is taken out of the address bar when opened |
-| Your files | Pages, locators, rules and config, read by the command line tool | Yours. The tool never writes to them |
-| Browser storage, cookies | Nothing | |
-
-**Formats read and written**
-
-| Format | Read or written | Where it is described |
-| --- | --- | --- |
-| HTML page | Read: a file, standard input, a paste, an opened or dropped file (web page limit 2 MB) | |
-| Locator file | Read: plain text, one locator per line, `#` starts a comment | `--selectors` in the command line docs |
-| Rules file | Read: JSON, a list of rules or `{ "rules": [...] }` | `examples/rules.json`, "Your own change rules" in the docs |
-| Config file | Read: JSON with `targets` and shared settings | `examples/shakedown.config.json`, "Several targets from a config file" in the docs |
-| Report | Written to standard output: a text table, or JSON with `--json` | "Report format" in the docs |
-| Snippets | Written to standard output or shown on the page: Playwright, Cypress, plain JavaScript | |
-| Link to a test | Written to the clipboard: the page address, `#s=`, then compressed JSON in URL-safe base64 | `web/share.ts` |
-
-### Design decisions
-
-- **One engine on a standard `Document`.** The web page, the command line tool and your scripts share the same code, so they give the same numbers.
-- **The target is tracked without marking it.** In each copy the target is found by its position before anything changes, then held as an object. Nothing is added to the page that a locator could match.
-- **Every trial has its own seed.** It is the run seed, the kind of change and the run number joined together, so any single trial can be rebuilt exactly, which is what "See page" does.
-- **"Wrong element" is counted apart from "nothing".** The score is survived minus wrong, over trials, and a locator that lands on a wrong element in more than 5% of trials is never recommended.
-- **Fallbacks only where they help.** At most two are added, and only when they rescue trials the primary loses.
-- **Matching is the tool's own code, not a browser.** That keeps it fast and lets it run anywhere. A script compares it with real Playwright in Chrome to keep it honest.
-- **Pasted HTML is treated as untrusted.** It is cleaned, shown only in sandboxed frames without scripts, and the page's content policy allows no connection beyond loading its own files.
-- **Nothing is stored.** No storage, no cookies, no server. A link is made only on request and holds the page in the part browsers do not send.
-- **Rules and config are data, not code.** Both are JSON, unknown fields are refused, and rules are limited to seven fixed actions that cannot run anything.
-- **Documentation is plain HTML with a test.** There is no build step for `docs/`, and a test fails when the code gains an option, export or field the pages do not mention.
-
 ## Requirements
 
 - Node 22.13 or later and npm, for the command line tool, the module and development.
 - A current browser for the web page. Nothing needs to be installed for that.
 - Google Chrome, only if you want to run the optional comparison against Playwright.
 
-## Quick start
+## How to use it
 
-**In the browser:** open the [page](https://ragnar-lothbrok.github.io/selector-shakedown/), load a sample, paste HTML, open an HTML file or drop one on the page, and click an element. Open any locator to see what broke it, and "See page" to look at the changed page. Your HTML stays in the tab.
+There are three ways in. They share one engine, so they give the same numbers.
 
-"Copy link to this test" puts a link on the clipboard that reopens the same page, target, seed, locators and rules. The page travels inside the link, after the `#`, which browsers do not send to a server. Anyone who gets the link can read the page in it, so do not make one from a page you would not send to that person.
+| You want to | Use |
+| --- | --- |
+| Try a selector, or find a better one | [The web page](#in-the-browser) |
+| Check selectors in a build, or from a terminal | [The command line tool](#on-the-command-line) |
+| Call it from your own script | [The module](#from-code) |
 
-**On the command line** (Node 22.13 or later):
+### In the browser
+
+Nothing to install: open the [page](https://ragnar-lothbrok.github.io/selector-shakedown/).
+
+1. **Load your page.** Paste HTML, open an HTML file, or drop one anywhere on the page. Or start with a sample. See [Getting the HTML of your page](#getting-the-html-of-your-page).
+2. **Pick the target.** Click the element in the preview. You can also type a locator that finds it.
+3. **Add your own locators** under "Your test", one per line, and press "Run again". Tick "Test only my own locators" to leave the suggestions out.
+4. **Read the results.** The recommended locator is on top, with snippets to copy. Each gauge is one kind of change, and the fill is how often the locator survived it; red stripes mean it found the wrong element. Open any row to see what broke it on the gauges under the page, and press "See page" to look at the changed page.
+5. **Make it fit your site.** Press a gauge under the page to switch off a change that never happens to you. Under "Your own change rules", [describe ones that do](https://ragnar-lothbrok.github.io/selector-shakedown/docs/how-it-works.html#rules).
+6. **Share it.** "Copy link to this test" reopens the same page, target and settings for someone else. The page travels inside the link, after the `#`, which browsers do not send to a server. Anyone who gets the link can read the page in it.
+
+Your HTML stays in the tab.
+
+### On the command line
 
 ```bash
 git clone https://github.com/ragnar-lothbrok/selector-shakedown.git
@@ -298,16 +82,13 @@ npm install
 node dist/cli.js examples/product-page.html --target '#add-to-cart' --snippets
 ```
 
-`npm install` also builds the project. The package is not on npm.
+`npm install` also builds the project. The package is not on npm. The result:
 
 ```
     SURVIVED  WRONG  AMBIGUOUS  NOTHING  LOCATOR
 172/180  96%      0          0        8  getByRole('button', { name: 'Add to cart' })
 172/180  96%      0          0        8  getByText('Add to cart')
 172/180  96%      0          0        8  #add-to-cart
-...
-154/180  86%      0          0       26  .css-7x3n5q
-152/180  84%      0          0       28  getByTestId('add-to-cart')
 ...
 122/180  68%     32          0       26  /html/body/main/div/section/div/button[1]
 
@@ -316,50 +97,62 @@ Fallback  #add-to-cart
 Together  180/180 survived, 0 wrong element
 ```
 
-Test your own locators, and fail a build when one of them is risky:
+Common jobs:
 
-```bash
-node dist/cli.js page.html \
-  --selector "getByRole('button', { name: 'Save' })" \
-  --selector ".toolbar > button:nth-child(2)" \
-  --min-survival 80 --fail-on-wrong
-```
+| Job | Command |
+| --- | --- |
+| Suggest locators for an element | `node dist/cli.js page.html --target '#save'` |
+| Test one locator of your own | `node dist/cli.js page.html -s '.toolbar button' --no-generate` |
+| Test a list from a file | `node dist/cli.js page.html -t '#save' -f locators.txt` |
+| Fail when a locator is risky | add `--min-survival 80 --fail-on-wrong` |
+| Check many targets at once | `node dist/cli.js --config examples/shakedown.config.json` |
+| Test a change you are planning | add `--rules examples/rules.json` |
+| Get everything as data | add `--json`, and `--trials` for every single trial |
 
-`--json` prints the full result. `--help` lists every option.
+Put quotes around locators. In a locator file, a line that starts with `# ` is a comment; `#save` is a locator. `--help` lists every option.
 
 Exit codes: `0` done, `1` a check you asked for failed, `2` bad input, such as a missing file or a target that matches several elements.
 
-Check a whole suite in one run. The config file lists pages, targets and your locators for each:
+### In a build
 
-```bash
-node dist/cli.js --config examples/shakedown.config.json
+Write a [config file](https://ragnar-lothbrok.github.io/selector-shakedown/docs/cli.html#config) that lists your pages, targets and locators:
+
+```json
+{
+  "minSurvival": 80,
+  "failOnWrong": true,
+  "targets": [
+    {
+      "name": "Save button",
+      "page": "pages/profile.html",
+      "target": "#save",
+      "selectors": ["getByRole('button', { name: 'Save' })"]
+    }
+  ]
+}
 ```
 
-```
-=== Add to cart on the product page
-...
-192/213  90%      0          0       21  getByRole('button', { name: 'Add to cart' })  (yours)
-165/213  77%      0          0       48  getByTestId('add-to-cart')  (yours)
-...
-3 targets, 4 of your locators, 1 failed a check
-Check failed: Second card on the listing: li:nth-child(2) button
-```
+Then run it as a step. For GitHub Actions:
 
-Test a change your own site is about to make. `examples/rules.json` describes, among others, a team renaming `data-testid` to `data-qa`:
-
-```bash
-node dist/cli.js examples/product-page.html -s "getByTestId('add-to-cart')" -s '#add-to-cart' --no-generate --rules examples/rules.json --mutation test-id-renamed
+```yaml
+- uses: actions/setup-node@v7
+  with:
+    node-version: 24
+- run: npm install --no-save github:ragnar-lothbrok/selector-shakedown
+- run: npx selector-shakedown --config shakedown.config.json
 ```
 
+The step fails when any locator fails, and says which one and why:
+
 ```
-  SURVIVED  WRONG  AMBIGUOUS  NOTHING  LOCATOR
-20/20 100%      0          0        0  #add-to-cart  (yours)
- 0/20   0%      0          0       20  getByTestId('add-to-cart')  (yours)
+Check failed: Second card on the listing: li:nth-child(2) button: survived 183 of 239, below 80% and found the wrong element in 30 of 239
 ```
 
-The formats of both files are in the documentation: [config file](https://ragnar-lothbrok.github.io/selector-shakedown/docs/cli.html#config) and [change rules](https://ragnar-lothbrok.github.io/selector-shakedown/docs/how-it-works.html#rules).
+A locator that could not be tested, because the chosen changes found nothing to change, fails too. It never passes quietly.
 
-**From code:** install it from GitHub, along with jsdom to parse the page.
+### From code
+
+Install it from GitHub, along with jsdom to parse the page.
 
 ```bash
 npm install github:ragnar-lothbrok/selector-shakedown jsdom
@@ -390,6 +183,35 @@ if (report.recommendation) console.log(exportSnippets(report.recommendation).pla
 
 The engine works on any standard `Document`, so it runs in Node with jsdom and in the browser.
 
+### Getting the HTML of your page
+
+Use the page as the browser shows it, not "View source", which misses whatever scripts added.
+
+- **By hand:** open the browser's developer tools, right-click the `<html>` element and copy its outer HTML.
+- **From a Playwright test:** `fs.writeFileSync('page.html', await page.content())`.
+- **From a Cypress test:** `cy.document().then((doc) => cy.writeFile('page.html', doc.documentElement.outerHTML))`.
+
+A saved page can hold names, addresses or tokens from the account you were signed in with. Use a test account, and look before you commit or share the file.
+
+### Reading the results
+
+| Column | Meaning | What to do |
+| --- | --- | --- |
+| Survived | Found the target, and only the target | Higher is better |
+| Wrong | Found one element, but not yours | Avoid. The test may click the wrong thing and still pass |
+| Ambiguous | Found several | Playwright stops with an error; `querySelector` takes the first |
+| Nothing | Found no element | The test fails and says so |
+
+### When something goes wrong
+
+| Message | Why, and what to do |
+| --- | --- |
+| The target must match exactly one element | Your `--target` matches none or several. Make it narrower; it only has to work on the page as it is now |
+| Not tested, because they do not find the target alone | That locator already finds nothing, or several elements, on the unchanged page |
+| Skipped ...: nothing on this page to change | The page has, for example, no generated ids. Those changes are left out of the count |
+| No locator is worth recommending | Every locator breaks or goes wrong too often. A test id or a clear label on the element would help |
+| No element found, but it is on the page | It may sit in a shadow root or an iframe, or be added by a script. Save the rendered HTML, see above |
+
 ## Configuration
 
 There are no environment variables and nothing is read unless you name it. Everything is an option; a config file (`--config`) is a way to write the options down for several targets at once.
@@ -397,11 +219,11 @@ There are no environment variables and nothing is read unless you name it. Every
 | Setting | Command line | Module option | Web page | Default |
 | --- | --- | --- | --- | --- |
 | Seed for the random choices | `--seed` | `seed` | Seed | `shakedown` |
-| Trials per kind of change | `--runs` (1 to 1000) | `runs` | Runs per change (1 to 200) | 20 |
+| Trials per kind of change | `--runs` (1 to 1000) | `runs` | Runs per change (1 to 1000) | 20 |
 | Attribute read by `getByTestId` | `--test-id` | `testIdAttribute` | Test id attribute | `data-testid` |
 | Your own locators | `--selector`, `--selectors` | `locators` | Your own locators | none |
-| Leave out the suggested locators | `--no-generate` | `generate: false` | not available | suggestions on |
-| Use only some kinds of change | `--mutation` | `mutations` | not available | all nine |
+| Leave out the suggested locators | `--no-generate` | `generate: false` | Test only my own locators | suggestions on |
+| Use only some kinds of change | `--mutation` | `mutations` | The gauges under the page | all nine |
 | Change rules of your own | `--rules` | `extraMutations`, with `parseRules` | Your own change rules | none |
 | Several targets in one run | `--config` | call `shakedown` once per target | not available | one target |
 
@@ -457,7 +279,7 @@ A change type is left out of the count when the page has nothing for it to chang
 
 - **The rates describe these made-up changes, not your site.** A 96% here is not a 96% chance of surviving your next release. The mix of changes and their weights are my own choices. Use the numbers to compare locators and to see how each one breaks.
 - **Stylesheets are ignored when matching.** An element hidden by a CSS rule still counts as visible, and text from `::before` is not seen. The `hidden` attribute, `aria-hidden`, inline `display: none` and closed `<details>` are respected.
-- **Role and name matching is a reimplementation.** Names and most roles come from [dom-accessibility-api](https://github.com/eps1lon/dom-accessibility-api), with extra rules to follow Playwright. In a comparison against Playwright 1.66 on Chrome 159, all 15,258 lookups on changed copies of four small pages agreed. Real pages will contain things those four do not. You can repeat it with [`scripts/compare-with-playwright.mjs`](scripts/compare-with-playwright.mjs).
+- **Role and name matching is a reimplementation.** Names and most roles come from [dom-accessibility-api](https://github.com/eps1lon/dom-accessibility-api), with extra rules to follow Playwright. In a comparison against Playwright 1.66 on Chrome 159, all 15,258 lookups on changed copies of four small pages agreed. Real pages will contain things those four do not. CI repeats it on every push, and you can run it with `npm run compare`.
 - **No shadow DOM or iframes.** Only the HTML you give it is tested, before any script runs. For a page built by scripts, copy the rendered HTML from the browser's developer tools.
 - **Generated names are guessed from their shape.** An unusual hash may be treated as hand-written, or the reverse.
 - **A match inside the target counts as wrong.** If a locator finds the `<span>` in your button, a click may still work, but it is not the element you picked.
@@ -466,10 +288,10 @@ A change type is left out of the count when the page has nothing for it to chang
 
 ## What is real and what is a stand-in
 
-- **Locator matching is a stand-in for Playwright.** No browser is driven. The matching is this project's own code, checked against real Playwright by the comparison script below, on four small pages.
+- **Locator matching is a stand-in for Playwright.** No browser is driven. The matching is this project's own code, checked against real Playwright by `npm run compare`, on four small pages.
 - **The page changes are invented.** They imitate common kinds of change. They are not recorded from real releases.
 - **The sample pages are made up.** The shop, the lamp and the allotment club in `examples/` do not exist.
-- **The snippets are generated text.** They have not been run inside a real Playwright or Cypress project.
+- **The snippets are generated text.** The browser tests run the Playwright and plain JavaScript ones in Chrome on the sample pages and check that they find the target. The Cypress ones have not been run.
 - **CSS and XPath are real.** They run through the DOM's own `querySelectorAll` and `document.evaluate`.
 
 ## Decisions made for the owner to confirm
@@ -484,6 +306,9 @@ These were product choices made while building the features above. Each took the
 | Suggested locators in a config run | Off unless the file says `"generate": true`, because the run is about your own locators. A single run still has them on. | `readConfig` in `src/command.ts` |
 | Options next to `--config` | Only `--json`, `--trials` and `--snippets`. Everything else must be in the file, so the file alone says what was checked. | `NOT_WITH_CONFIG` in `src/command.ts` |
 | Format of change rules | JSON with seven fixed actions. Rules cannot run code, cannot set event handlers or `style`, cannot touch `<head>` and cannot remove the target. At most 50 rules of 20 steps. | `src/engine/rules.ts` |
+| A check that had nothing to test | It fails. Passing would let a build go green without testing anything. | `failure` in `src/command.ts` |
+| Your rules and "several at once" | Your rules join the mix of three changes. Without rules the mix is unchanged. | `combineMutations` in `src/engine/mutations.ts` |
+| Most runs per change | 1000, the same on the web page and the command line. | `MAX_RUNS` in `src/engine/shakedown.ts` |
 | Weight of a rule without `chance` | It runs as often as every other kind of change, although each run is the same, so all kinds weigh the same in the totals. | `shakedownSteps` in `src/engine/shakedown.ts` |
 | Files the web page opens | Names ending in `.html`, `.htm`, `.xhtml` or `.txt`, or an HTML or plain text type, up to 2 MB, the same limit as pasting. | `web/files.ts` |
 
@@ -491,26 +316,98 @@ These were product choices made while building the features above. Each took the
 
 [Selector Forge](https://github.com/Intuned/selector-forge) is a browser extension that generates selectors. If you already have a tool like that, paste its output here to see how it holds up.
 
+## Architecture and design
+
+The diagrams are draw.io files that also display as pictures. To change one, open the `.drawio.svg` file from [`docs/diagrams/`](docs/diagrams) in [draw.io](https://app.diagrams.net) and save it under the same name.
+
+### Architecture
+
+There is no server and no database. The same engine runs in two places: inside a browser tab, and inside Node on your own machine. GitHub Pages only hands out the static files of the web page.
+
+[![Architecture: the web page and the command line tool share one engine; GitHub only serves static files](docs/diagrams/architecture.drawio.svg)](docs/diagrams/architecture.drawio.svg)
+
+- **Web page** (`web/`): the screen. Loads a page you paste, open or drop, lets you click the target, shows the results and the changed pages, and makes a link to a test when you ask for one.
+- **Preview frames** (`web/frame.ts`): two sandboxed frames that show a cleaned copy of your HTML. Scripts cannot run in them and they load nothing from the network.
+- **Engine** (`src/engine/`): everything that matters. Reads locators, matches them, changes copies of the page, counts outcomes, picks a recommendation and writes snippets. It needs a standard `Document` and nothing else.
+- **Command line tool** (`src/command.ts`, entry `src/cli.ts`): reads your files, parses the HTML with jsdom, calls the engine and prints a table or JSON. It writes no files.
+- **jsdom** (a dependency): gives Node a `Document`. It runs no scripts and loads no resources from the page.
+- **Your own script**: any code that imports the engine as a module.
+- **Documentation** (`docs/`): hand-written HTML and CSS, copied next to the built web page.
+- **GitHub Actions** (`.github/workflows/ci.yml`): runs the type check and the unit tests on Node 22 and 24, the browser tests and the comparison with Playwright on Node 24, then builds `site/` and publishes it.
+- **GitHub Pages** (outside the project): serves the static files. The web page sends nothing back to it: its content policy lets it load its own files and allows no other connection.
+- **Playwright comparison** (`scripts/compare-with-playwright.mjs`): a development check that runs the same lookups in real Chrome. It is not part of the tool.
+
+### Main flows
+
+**Click an element in the browser, get a result**
+
+[![Sequence: from choosing a page to seeing results in the browser](docs/diagrams/flow-browser.drawio.svg)](docs/diagrams/flow-browser.drawio.svg)
+
+**Check a whole suite in a build**
+
+[![Sequence: one config file checks every target in a build](docs/diagrams/flow-build.drawio.svg)](docs/diagrams/flow-build.drawio.svg)
+
+Nothing is printed until every target has run, so bad input never leaves half a report.
+
+### Data model
+
+There is no database. These are the structures the engine works with; the report is what `shakedown` returns and what `--json` prints.
+
+[![Data model: a report holds locator reports, trials and a recommendation](docs/diagrams/data-model.drawio.svg)](docs/diagrams/data-model.drawio.svg)
+
+- A `Step` has one of eight kinds: `css`, `xpath`, `role`, `label`, `text`, `testid`, `filter`, `nth`. Each step searches inside the results of the one before.
+- A `Hit` outcome is `survived`, `missing`, `wrong` or `ambiguous`. A baseline can also be `invalid`, with an `error`, when the locator cannot be read.
+- A `Mutation` is one kind of change. Nine are built in; `parseRules` turns your JSON rules into more of them.
+- `SharedTest` is what a link to a test carries. It belongs to the web page (`web/share.ts`), not to the engine.
+
+**Where state is kept**
+
+| Place | What is there | For how long |
+| --- | --- | --- |
+| Memory | The page, the target, the report | Until the tab is closed or the command ends |
+| The link, after `#` | A `SharedTest`, compressed, only when you press "Copy link to this test" | As long as you keep the link. It is taken out of the address bar when opened |
+| Your files | Pages, locators, rules and config, read by the command line tool | Yours. The tool never writes to them |
+| Browser storage, cookies | Nothing | |
+
+**Formats read and written**
+
+| Format | Read or written | Where it is described |
+| --- | --- | --- |
+| HTML page | Read: a file, standard input, a paste, an opened or dropped file (web page limit 2 MB) | |
+| Locator file | Read: plain text, one locator per line, `# ` starts a comment | `--selectors` in the command line docs |
+| Rules file | Read: JSON, a list of rules or `{ "rules": [...] }` | `examples/rules.json`, "Your own change rules" in the docs |
+| Config file | Read: JSON with `targets` and shared settings | `examples/shakedown.config.json`, "Several targets from a config file" in the docs |
+| Report | Written to standard output: a text table, or JSON with `--json` | "Report format" in the docs |
+| Snippets | Written to standard output or shown on the page: Playwright, Cypress, plain JavaScript | |
+| Link to a test | Written to the clipboard: the page address, `#s=`, then compressed JSON in URL-safe base64 | `web/share.ts` |
+
+### Design decisions
+
+- **One engine on a standard `Document`.** The web page, the command line tool and your scripts share the same code, so they give the same numbers.
+- **The target is tracked without marking it.** In each copy the target is found by its position before anything changes, then held as an object. Nothing is added to the page that a locator could match.
+- **Every trial has its own seed.** It is the run seed, the kind of change and the run number joined together, so any single trial can be rebuilt exactly, which is what "See page" does.
+- **"Wrong element" is counted apart from "nothing".** The score is survived minus wrong, over trials, and a locator that lands on a wrong element in more than 5% of trials is never recommended.
+- **Fallbacks only where they help.** At most two are added, and only when they rescue trials the primary loses.
+- **Matching is the tool's own code, not a browser.** That keeps it fast and lets it run anywhere. A script compares it with real Playwright in Chrome to keep it honest.
+- **Pasted HTML is treated as untrusted.** It is cleaned, shown only in sandboxed frames without scripts, and the page's content policy allows no connection beyond loading its own files.
+- **Nothing is stored.** No storage, no cookies, no server. A link is made only on request and holds the page in the part browsers do not send.
+- **Rules and config are data, not code.** Both are JSON, unknown fields are refused, and rules are limited to seven fixed actions that cannot run anything.
+- **Documentation is plain HTML with a test.** There is no build step for `docs/`, and a test fails when the code gains an option, export or field the pages do not mention.
+
 ## Development
 
 ```bash
 npm install         # also builds the command line tool
-npm test            # all unit tests
+npm test            # all unit tests, no browser needed
+npm run test:browser  # the built web page in real Chrome
+npm run compare     # locator matching against real Playwright, in Chrome
 npm run typecheck   # types in the engine, web page and tests
 npm run dev         # web page with live reload
 npm run build       # engine and command line tool, into dist/
 npm run build:web   # web page and documentation, into site/
 ```
 
-There is no linter. The type check is strict and CI runs it with the tests on Node 22 and 24.
-
-To compare the matching with real Playwright, which needs Google Chrome:
-
-```bash
-npm run build
-npm install --no-save playwright-core
-node scripts/compare-with-playwright.mjs
-```
+There is no linter. CI runs the type check and the unit tests on Node 22 and 24, and the two Chrome checks on Node 24. Those two need Google Chrome installed; nothing else is downloaded.
 
 ### Project layout
 
@@ -519,9 +416,9 @@ node scripts/compare-with-playwright.mjs
 | `src/engine/` | The engine: locator parsing and matching, the page changes, scoring, the recommendation and the snippets |
 | `src/command.ts`, `src/cli.ts` | The command line tool and its thin entry file |
 | `web/` | The web page, built with Vite |
-| `docs/` | The documentation pages: plain HTML and CSS, no build step |
+| `docs/` | The documentation pages: plain HTML and CSS, no build step. The draw.io diagrams are in `docs/diagrams/` |
 | `examples/` | Three made-up sample pages, a sample rules file and a sample config file |
-| `test/` | Unit tests, including one that keeps `docs/` in step with the code |
+| `test/` | Unit tests, including one that keeps `docs/` in step with the code. `test/browser/` holds the tests that need Chrome |
 | `scripts/` | The comparison against Playwright |
 
 The web page and the documentation are published together by the workflow in `.github/workflows/ci.yml` after the tests pass. The documentation ends up under `docs/` on the same site.

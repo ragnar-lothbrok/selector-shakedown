@@ -1,0 +1,70 @@
+/*
+ * The shake table: a page bolted to a test rig in a concrete lab.
+ * One place for colour, type, spacing, shape and motion, shared by the tool
+ * and these pages. light-dark(a, b) gives the light value, then the dark one.
+ */
+:root {
+  color-scheme: light dark;
+
+  --bench: light-dark(#d8dad3, #14171a);      /* lab floor: the page background */
+  --sheet: light-dark(#f7f6f0, #1f2428);      /* test report paper */
+  --well: light-dark(#e9e9e1, #171b1e);       /* recessed: code, gauges, table heads */
+  --ink: light-dark(#1a1e20, #ecebe4);
+  --soft: light-dark(#474f52, #aeb7b8);
+  --line: light-dark(#b4b9b2, #3d464b);
+  --edge: light-dark(#6d7675, #7d898c);       /* edges of things you can use */
+  --rig: light-dark(#1d5850, #24635a);        /* hammertone machine paint */
+  --rig-deep: light-dark(#123c36, #153f39);
+  --on-rig: #f7f6f0;
+  --accent: light-dark(#14534a, #8ad6c6);
+  --focus: light-dark(#b4480a, #ffc24a);
+
+  --survived: light-dark(#23806f, #4bb7a2);
+  --missing: light-dark(#8b9494, #7a878b);
+  --ambiguous: light-dark(#d2920e, #e8b54c);
+  --wrong: light-dark(#cb3516, #f4694a);
+  --wrong-ink: light-dark(#a02a0e, #ff9f88);
+
+  --plate: "Avenir Next Condensed", "Roboto Condensed", "Helvetica Neue Condensed", "Arial Narrow", system-ui, sans-serif;
+  --text: system-ui, -apple-system, "Segoe UI", sans-serif;
+  --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+
+  --s1: 4px; --s2: 8px; --s3: 12px; --s4: 18px; --s5: 28px; --s6: 44px;
+  --radius: 3px;
+  --quick: 160ms;
+  /* A bolt head, used in the corners of everything that is fixed down. */
+  --bolt: radial-gradient(circle, light-dark(#9fb5af, #87a39c) 0 2px, light-dark(#0c2c28, #0c2622) 2.4px 4px, transparent 4.4px);
+}
+html:has(#theme-light:checked) { color-scheme: light; }
+html:has(#theme-dark:checked) { color-scheme: dark; }
+
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bench); color: var(--ink); font: 16px/1.55 var(--text); }
+a { color: var(--accent); text-underline-offset: 3px; }
+h1, h2, h3 { font-family: var(--plate); line-height: 1.1; font-weight: 700; text-wrap: balance; }
+:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
+.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+
+/* The maker's plate across the top of the rig. */
+.nameplate {
+  display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2) var(--s5);
+  padding: var(--s3) clamp(24px, 3vw, 44px); color: var(--on-rig);
+  background: var(--bolt) 8px 50% / 10px 10px no-repeat, var(--bolt) calc(100% - 8px) 50% / 10px 10px no-repeat, var(--rig);
+  border-bottom: 4px solid var(--rig-deep);
+}
+.nameplate .name { font: 700 24px/1.1 var(--plate); letter-spacing: 0.01em; color: inherit; text-decoration: none; }
+.nameplate nav { display: flex; flex-wrap: wrap; gap: 0 var(--s4); margin-right: auto; }
+.nameplate nav a { color: inherit; display: inline-flex; align-items: center; min-height: 40px; }
+.nameplate nav a[aria-current="page"] { font-weight: 700; text-decoration-thickness: 3px; }
+.nameplate :focus-visible { outline-color: #ffc24a; }
+
+/* The light switch needs no script: the checked choice sets color-scheme above. */
+.theme { border: 0; margin: 0; padding: 0; display: flex; align-items: center; }
+.theme label { display: inline-flex; align-items: center; min-height: 40px; padding: 0 11px; font-size: 14px; font-weight: 400; cursor: pointer; border: 1px solid #a9c4bd; margin-left: -1px; }
+.theme input { position: absolute; opacity: 0; width: 1px; height: 1px; }
+.theme label:has(:checked) { background: var(--on-rig); color: #14534a; font-weight: 700; }
+.theme label:has(:focus-visible) { outline: 3px solid #ffc24a; outline-offset: 2px; position: relative; }
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation: none !important; transition: none !important; scroll-behavior: auto !important; }
+}

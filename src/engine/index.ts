@@ -7,6 +7,6 @@ export { createRng, type Rng } from './rng.js';
 export { exportSnippets, type Snippets } from './snippets.js';
 export type { Recommendation } from './recommend.js';
 export {
-  shakedown, shakedownSteps, replayTrial, check, DEFAULT_RUNS, DEFAULT_SEED,
+  shakedown, shakedownSteps, replayTrial, check, DEFAULT_RUNS, DEFAULT_SEED, MAX_RUNS,
   type Hit, type LocatorReport, type Outcome, type Report, type ShakedownOptions, type Tally, type Trial,
 } from './shakedown.js';

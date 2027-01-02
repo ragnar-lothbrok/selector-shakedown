@@ -3,7 +3,7 @@ import product from '../examples/product-page.html?raw';
 import signup from '../examples/signup-form.html?raw';
 import { chainOf, elementAt, pathTo, tagOf } from '../src/engine/dom.js';
 import {
-  Resolver, exportSnippets, parseLocator, parseRules, replayTrial, shakedownSteps,
+  DEFAULT_RUNS, MAX_RUNS, MUTATIONS, Resolver, exportSnippets, parseLocator, parseRules, replayTrial, shakedownSteps,
   type LocatorReport, type Mutation, type Outcome, type Report, type Snippets, type Tally, type Trial,
 } from '../src/engine/index.js';
 import { draggedFile, readHtmlFile } from './files.js';
@@ -63,7 +63,10 @@ async function openPage(html: string, sample: string | null, restore?: { target:
     ? `Removed for safety: ${loaded.removed.slice(0, 8).join(', ')}${loaded.removed.length > 8 ? ' and more' : ''}. Positions can differ from the live page.`
     : '';
   await preview.show(page);
-  if (sample && !restore) $<HTMLTextAreaElement>('custom').value = '';
+  if (sample && !restore) {
+    $<HTMLTextAreaElement>('custom').value = '';
+    $<HTMLInputElement>('only-own').checked = false;
+  }
   const kept = restore?.target ? elementAt(page, restore.target) : null;
   const start = restore ? (kept && page.body.contains(kept) && kept !== page.body ? kept : null) : sample ? page.querySelector(SAMPLES[sample]?.target ?? '') : null;
   if (start) await select(start, true);
@@ -73,9 +76,11 @@ async function openPage(html: string, sample: string | null, restore?: { target:
 function clearTarget(message: string) {
   target = null;
   runId++;
+  setRunning(null);
   progress.hidden = true;
   $('crumbs').replaceChildren();
-  output.replaceChildren(h('p', { class: 'hint' }, message));
+  output.replaceChildren(h('p', { class: 'state' }, message));
+  showOnRig(null, null);
 }
 
 async function select(el: Element, scroll = false): Promise<void> {
@@ -103,7 +108,7 @@ async function run(): Promise<void> {
   const testId = $<HTMLInputElement>('testid').value.trim() || 'data-testid';
   const runs = Math.trunc(Number($<HTMLInputElement>('runs').value));
   if (!/^[a-zA-Z_][\w-]*$/.test(testId)) return fail('The test id attribute is not a valid attribute name.');
-  if (!(runs >= 1 && runs <= 200)) return fail('Runs per change must be from 1 to 200.');
+  if (!(runs >= 1 && runs <= MAX_RUNS)) return fail(`Runs per change must be from 1 to ${MAX_RUNS}.`);
   const rulesText = $<HTMLTextAreaElement>('rules').value.trim();
   try {
     rules = rulesText ? parseRules(JSON.parse(rulesText)) : [];
@@ -111,25 +116,35 @@ async function run(): Promise<void> {
     $<HTMLDetailsElement>('rules-box').open = true;
     return fail(`Your change rules: ${error instanceof SyntaxError ? `not valid JSON (${error.message})` : error instanceof Error ? error.message : String(error)}`);
   }
+  const locators = $<HTMLTextAreaElement>('custom').value.split('\n').map((line) => line.trim()).filter(Boolean);
+  const onlyOwn = $<HTMLInputElement>('only-own').checked;
+  if (onlyOwn && !locators.length) return fail('Add a locator of your own, or switch off "Test only my own locators".');
+  const off = changesOff();
+  const mutations = [...MUTATIONS, ...rules].map((m) => m.id).filter((id) => !off.includes(id));
+  if (!mutations.length) return fail('Every kind of change is switched off. Switch at least one on.');
   progress.hidden = false;
   progress.value = 0;
   try {
     const steps = shakedownSteps(page, target, {
       extraMutations: rules,
+      mutations,
+      generate: !onlyOwn,
       seed: $<HTMLInputElement>('seed').value || 'shakedown',
       runs,
       testIdAttribute: testId,
-      locators: $<HTMLTextAreaElement>('custom').value.split('\n').map((line) => line.trim()).filter(Boolean),
+      locators,
     });
     let pauseAt = performance.now() + 24;
     for (;;) {
       const step = steps.next();
       if (step.done) {
+        setRunning(null);
         renderReport(step.value, testId);
         break;
       }
       if (performance.now() > pauseAt) {
         progress.value = step.value;
+        setRunning(mutations[Math.min(mutations.length - 1, Math.floor(step.value * mutations.length))] ?? null);
         await new Promise((resolve) => setTimeout(resolve));
         if (id !== runId) return;
         pauseAt = performance.now() + 24;
@@ -141,9 +156,56 @@ async function run(): Promise<void> {
   }
 }
 
+// --- The rig -------------------------------------------------------------
+
+/** What fits under an actuator. The full label follows for screen readers and as a tooltip. */
+const SHORT: Record<string, string> = {
+  'rehash-classes': 'Hashes', 'regenerate-ids': 'Ids', 'rename-names': 'Rename', wrap: 'Wrap', 'reorder-siblings': 'Reorder',
+  'insert-sibling': 'Insert', 'edit-text': 'Text', 'remove-attribute': 'Attribute', combined: 'Several',
+};
+/** 1 to 9 for the built-in changes, R1 and on for the user's rules. Also used as column heads in the report. */
+function changeNumber(id: string): string {
+  const index = MUTATIONS.findIndex((m) => m.id === id);
+  return index >= 0 ? String(index + 1) : `R${rules.findIndex((m) => m.id === id) + 1}`;
+}
+
+/** Fills from the bottom with what survived, and stacks what went wrong on top. */
+function gauge(tally: Tally | undefined): HTMLElement {
+  return h('span', { class: 'gauge' }, ...OUTCOMES.map((outcome) => (tally?.[outcome] ? h('i', { class: outcome, style: `flex:${tally[outcome]}` }) : null)));
+}
+
+/** Shows on the actuators how one locator did under each change. */
+function showOnRig(r: LocatorReport | null, report: Report | null) {
+  document.querySelectorAll<HTMLElement>('.actuator').forEach((actuator) => {
+    actuator.querySelector('.gauge')?.replaceWith(gauge(r?.byMutation[actuator.dataset.change ?? '']));
+  });
+  $('gauge-note').replaceChildren(...(r && report ? ['The gauges show ', h('code', {}, r.text), ` under each kind of change.`] : ['Each gauge is one kind of change.']));
+}
+
+/** The platform shakes while trials run, pushed by the actuator whose turn it is. */
+function setRunning(change: string | null) {
+  document.querySelector('.rig')?.classList.toggle('running', change !== null);
+  document.querySelectorAll<HTMLElement>('.actuator').forEach((a) => a.classList.toggle('pushing', a.dataset.change === change));
+}
+
+/** Ids of the built-in changes the user switched off. */
+const changesOff = () =>
+  Array.from($('changes').querySelectorAll<HTMLInputElement>('input')).filter((box) => !box.checked).map((box) => box.value);
+
+function showChangeCount() {
+  $('changes-count').textContent = `${MUTATIONS.length - changesOff().length} of ${MUTATIONS.length} are on`;
+}
+
+function setChangesOff(ids: string[]) {
+  $('changes').querySelectorAll<HTMLInputElement>('input').forEach((box) => (box.checked = !ids.includes(box.value)));
+  showChangeCount();
+}
+
 function fail(message: string) {
   progress.hidden = true;
-  output.replaceChildren(h('p', { class: 'error' }, message));
+  setRunning(null);
+  output.replaceChildren(h('p', { class: 'state error' }, message));
+  showOnRig(null, null);
 }
 
 // --- Results -----------------------------------------------------------
@@ -154,24 +216,31 @@ function renderReport(report: Report, testId: string) {
   const trials = report.trials.length;
   const skipped = report.mutations.filter((m) => m.trials === 0);
   if (report.tested.length === 0) {
-    output.replaceChildren(h('p', {}, 'No locator finds this element alone. Try one of its parents, or add a locator of your own.'), rejected(report) ?? '');
+    showOnRig(null, null);
+    output.replaceChildren(h('p', { class: 'state' }, 'No locator finds this element alone. Try one of its parents, or add a locator of your own.'), rejected(report) ?? '');
     return;
   }
   if (trials === 0) {
-    output.replaceChildren(h('p', {}, 'There is nothing on this page that the changes could act on.'));
+    showOnRig(null, null);
+    output.replaceChildren(h('p', { class: 'state' }, 'There is nothing on this page that the changes could act on.'));
     return;
   }
   output.replaceChildren(
     recommendation(report, testId),
     h('p', { class: 'legend' }, ...OUTCOMES.map((o) => h('span', { class: `key ${o}` }, o === 'ambiguous' ? 'found several (Playwright stops, querySelector takes the first)' : OUTCOME_TEXT[o]))),
+    h('div', { class: 'row heads' }, h('span', {}, 'Survived'), h('span', {}, 'Locator'),
+      h('span', { class: 'gauges', 'aria-hidden': 'true' }, ...ran(report).map((m) => h('span', { title: m.label }, changeNumber(m.id))))),
     h('ul', { class: 'locators' }, ...report.tested.map((r) => h('li', {}, locatorRow(r, report)))),
     skipped.length
       ? h('p', { class: 'hint' }, `Not applied, because this page has nothing for them to change: ${skipped.map((m) => m.label.toLowerCase()).join(', ')}.`)
       : '',
     rejected(report) ?? '',
   );
-  output.querySelectorAll<HTMLElement>(':scope > * + *').forEach((el) => (el.style.marginTop = '16px'));
+  showOnRig(report.recommendation?.primary ?? report.tested[0] ?? null, report);
 }
+
+/** The kinds of change that had something to do on this page. */
+const ran = (report: Report) => report.mutations.filter((m) => m.trials > 0);
 
 function recommendation(report: Report, testId: string): HTMLElement {
   const pick = report.recommendation;
@@ -210,23 +279,22 @@ function snippetTabs(snippets: Snippets): HTMLElement {
     }
   };
   show('playwright');
-  return h('div', {}, h('div', { class: 'tabs' }, ...buttons, copy), h('div', { style: 'margin-top:8px' }, pre));
+  return h('div', {}, h('div', { class: 'tabs' }, ...buttons, copy), pre);
 }
 
 function locatorRow(r: LocatorReport, report: Report): HTMLElement {
-  const stack = h('span', { class: 'stack', 'aria-hidden': 'true' });
-  for (const outcome of OUTCOMES) {
-    if (r[outcome]) stack.append(h('i', { class: outcome, style: `flex:${r[outcome]}` }));
-  }
   const counts = h('span', { class: 'counts' }, h('b', {}, `${r.survived} of ${r.trials}`), ' survived');
   if (r.wrong) counts.append(' · ', h('span', { class: 'bad' }, `${r.wrong} wrong element`));
   if (r.missing) counts.append(` · ${r.missing} nothing`);
   if (r.ambiguous) counts.append(` · ${r.ambiguous} several`);
 
-  const details = h('details', {}, h('summary', {},
-    h('span', {}, h('code', {}, r.text), r.source === 'custom' && h('span', { class: 'tag' }, 'yours')), stack, counts));
+  const details = h('details', {}, h('summary', { class: 'row' },
+    h('span', { class: 'rate' }, String(Math.round((100 * r.survived) / r.trials)), h('small', {}, '%')),
+    h('span', {}, h('code', {}, r.text), r.source === 'custom' && h('span', { class: 'tag' }, 'yours'), counts),
+    h('span', { class: 'gauges', 'aria-hidden': 'true' }, ...ran(report).map((m) => gauge(r.byMutation[m.id])))));
   // Built on first open: a long list of failures is rarely needed for every row.
   details.addEventListener('toggle', () => {
+    if ((details as HTMLDetailsElement).open) showOnRig(r, report);
     if ((details as HTMLDetailsElement).open && !details.querySelector('.detail')) details.append(detail(r, report));
   });
   return details;
@@ -236,7 +304,7 @@ function detail(r: LocatorReport, report: Report): HTMLElement {
   const cell = (value: number, bad = false) => h('td', { class: value === 0 ? 'zero' : bad ? 'bad' : null }, String(value));
   const rows = report.mutations.filter((m) => r.byMutation[m.id]).map((m) => {
     const t = r.byMutation[m.id] as Tally;
-    return h('tr', {}, h('td', { title: m.description }, m.label), cell(t.survived), cell(t.missing), cell(t.ambiguous), cell(t.wrong, true));
+    return h('tr', {}, h('td', { title: m.description }, h('b', { 'aria-hidden': 'true' }, `${changeNumber(m.id)} `), m.label), cell(t.survived), cell(t.missing), cell(t.ambiguous), cell(t.wrong, true));
   });
   const order: Record<Outcome, number> = { wrong: 0, ambiguous: 1, missing: 2, survived: 3 };
   const failures = report.trials
@@ -302,6 +370,13 @@ function rejected(report: Report): HTMLElement | null {
 }
 
 // --- Events ------------------------------------------------------------
+
+$('bank').append(...MUTATIONS.map((m) =>
+  h('label', { class: 'actuator', title: `${m.label}. ${m.description}`, 'data-change': m.id },
+    h('input', { type: 'checkbox', value: m.id, checked: '', change: showChangeCount }),
+    gauge(undefined), h('b', { 'aria-hidden': 'true' }, changeNumber(m.id)),
+    h('span', { class: 'short' }, SHORT[m.id] ?? m.id), h('span', { class: 'sr' }, `: ${m.label}`))));
+showChangeCount();
 
 document.querySelectorAll<HTMLElement>('[data-sample]').forEach((button) => {
   button.addEventListener('click', () => {
@@ -382,10 +457,12 @@ $('share').addEventListener('click', () => void (async () => {
       html: source.html,
       target: target ? pathTo(target) : null,
       seed: $<HTMLInputElement>('seed').value,
-      runs: Math.min(200, Math.max(1, Math.trunc(Number($<HTMLInputElement>('runs').value)) || 20)),
+      runs: Math.min(MAX_RUNS, Math.max(1, Math.trunc(Number($<HTMLInputElement>('runs').value)) || DEFAULT_RUNS)),
       testId: $<HTMLInputElement>('testid').value,
       locators: $<HTMLTextAreaElement>('custom').value,
       rules: $<HTMLTextAreaElement>('rules').value,
+      generate: !$<HTMLInputElement>('only-own').checked,
+      off: changesOff(),
     });
     try {
       await navigator.clipboard.writeText(link);
@@ -415,6 +492,8 @@ async function openLink(): Promise<boolean> {
     $<HTMLInputElement>('testid').value = test.testId;
     $<HTMLTextAreaElement>('custom').value = test.locators;
     $<HTMLTextAreaElement>('rules').value = test.rules;
+    $<HTMLInputElement>('only-own').checked = !test.generate;
+    setChangesOff(test.off);
     $<HTMLDetailsElement>('rules-box').open = test.rules.trim() !== '';
     await openPage(sample ? (SAMPLES[sample]?.html ?? '') : test.html, sample, { target: test.target });
     if (!$('page-note').textContent) $('page-note').textContent = 'Opened from a link.';
